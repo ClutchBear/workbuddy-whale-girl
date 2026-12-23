@@ -17,6 +17,23 @@ pub(crate) unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPAR
     r
 }
 
+/// 弹出右键菜单并把选中的命令派发给 `on_command`（宠物窗口右键与托盘图标右键共用）。
+/// 调用前必须已释放 APP 锁；模态菜单期间重置重入守卫，派发前恢复。
+unsafe fn show_menu_and_dispatch(hwnd: HWND, x: i32, y: i32) {
+    // 模态循环期间锁已释放，重置重入守卫让 WM_TIMER 正常处理
+    WND_PROC_IN.with(|f| f.set(false));
+    let cmd = show_menu(hwnd, x, y);
+    if cmd != 0 {
+        // on_command 里可能有 ShowWindow/SetWindowPos 等同步发消息的调用，
+        // 会重入 wnd_proc → APP.lock()。守卫必须恢复 true 让重入走默认处理，
+        // 否则同线程二次 lock 死锁（隐藏/显示、回到原位实测挂死）。
+        WND_PROC_IN.with(|f| f.set(true));
+        let g = APP.get().unwrap();
+        let mut app2 = g.lock().unwrap();
+        on_command(&mut app2, cmd as usize & 0xFFFF, now_ms());
+    }
+}
+
 pub(crate) unsafe fn wnd_proc_dispatch(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     let now = now_ms();
     let guard = match APP.get() {
@@ -190,18 +207,7 @@ pub(crate) unsafe fn wnd_proc_locked(mut app: std::sync::MutexGuard<App>, hwnd: 
             // 必须先释放 APP 锁，否则同线程二次 lock() 直接死锁
             drop(a);
             drop(app);
-            // 模态循环期间锁已释放，重置重入守卫让 WM_TIMER 正常处理
-            WND_PROC_IN.with(|f| f.set(false));
-            let cmd = show_menu(hwnd, pt.x, pt.y);
-            if cmd != 0 {
-                // on_command 里可能有 ShowWindow/SetWindowPos 等同步发消息的调用，
-                // 会重入 wnd_proc → APP.lock()。守卫必须恢复 true 让重入走默认处理，
-                // 否则同线程二次 lock 死锁（隐藏/显示、回到原位实测挂死）。
-                WND_PROC_IN.with(|f| f.set(true));
-                let g = APP.get().unwrap();
-                let mut app2 = g.lock().unwrap();
-                on_command(&mut app2, cmd as usize & 0xFFFF, now_ms());
-            }
+            show_menu_and_dispatch(hwnd, pt.x, pt.y);
             return LRESULT(0);
         }
         WM_COMMAND => {
@@ -216,7 +222,7 @@ pub(crate) unsafe fn wnd_proc_locked(mut app: std::sync::MutexGuard<App>, hwnd: 
                     let _ = GetCursorPos(&mut pt);
                     drop(a);
                     drop(app); // 同上：模态菜单期间放锁
-                    show_menu(hwnd, pt.x, pt.y);
+                    show_menu_and_dispatch(hwnd, pt.x, pt.y);
                 }
                 _ => {}
             }
