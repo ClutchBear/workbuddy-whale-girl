@@ -60,9 +60,6 @@ pub(crate) fn on_click_point(app: &mut App, x: i32, y: i32, now: i64) {
         }
         match h.id.as_str() {
             "mascot" => {
-                if !app.st.settings.pet {
-                    return;
-                }
                 // 原版 frame click：先播 dsh-whale-react 弹跳（650ms），再进 patMascot
                 app.react_at = now;
                 let mx = (WIN_W - 200) / 2;
@@ -125,12 +122,6 @@ pub(crate) fn on_click_point(app: &mut App, x: i32, y: i32, now: i64) {
             return;
         }
         match h.id.as_str() {
-            "pet" => {
-                app.st.settings.pet = !app.st.settings.pet;
-                if !app.st.settings.pet {
-                    app.away_at = now;
-                }
-            }
             "bubble" => app.st.settings.bubble = !app.st.settings.bubble,
             "particles" => app.st.settings.particles = !app.st.settings.particles,
             "keywords" => app.st.settings.keywords = !app.st.settings.keywords,

@@ -272,7 +272,6 @@ pub fn pose_for_state(state: &str) -> Option<&'static str> {
 /// 状态机输入信号
 #[derive(Clone, Copy, Default)]
 pub struct Signals {
-    pub pet_disabled: bool,
     pub error: bool,
     pub tool: bool,
     pub thinking: bool,
@@ -308,18 +307,6 @@ pub struct PrevState {
 /// afk 放在 error/tool 之后，保证真实工作不会被打盹状态盖住。
 pub fn compute_state(prev: &PrevState, s: &Signals, now: i64) -> Computed {
     let line_count = prev.line_count;
-    if s.pet_disabled {
-        return Computed {
-            state: "hidden",
-            pose: None,
-            line: String::new(),
-            speak: false,
-            at: now,
-            since: now,
-            streak: 0,
-            line_count,
-        };
-    }
     let state: &'static str = if s.error {
         "failure"
     } else if s.tool {

@@ -24,8 +24,6 @@ fn state_path() -> PathBuf {
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Settings {
-    /// 看板娘总开关
-    pub pet: bool,
     /// 台词气泡
     pub bubble: bool,
     /// 粒子效果
@@ -64,7 +62,6 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Settings {
-            pet: true,
             bubble: true,
             particles: true,
             game: true,

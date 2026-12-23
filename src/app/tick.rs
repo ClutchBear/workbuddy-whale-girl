@@ -90,7 +90,6 @@ pub(crate) fn tick(app: &mut App, now: i64) {
         && app.status.db_ok
         && app.prev_working_daily >= app.prev_working;
     let sig = Signals {
-        pet_disabled: !app.st.settings.pet,
         error: !app.status.db_ok,
         tool: app.status.working_active > 0,
         thinking: false,

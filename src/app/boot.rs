@@ -231,7 +231,7 @@ pub(crate) fn on_startup(app: &mut App, now: i64) {
 
     // 分时问候（深夜不主动打扰）
     let hour = core::local_time(now).hour;
-    if !core::is_late_night(hour) && app.st.settings.pet {
+    if !core::is_late_night(hour) {
         let bucket = core::greet_bucket(hour);
         app.st.last_greet_at = now;
         app.st.last_greet_bucket = bucket.to_string();

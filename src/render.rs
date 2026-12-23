@@ -850,7 +850,6 @@ pub fn draw_settings(cv: &mut Canvas, st: &AppState, th: Theme, scroll: i32, foc
     // 分组：陪伴表现 / 系统 / 天气（小游戏与「日常与养成」入口已移除）
     let groups: [(&str, &[(&str, &str, bool)]); 3] = [
         ("陪伴表现", &[
-            ("pet", "看板娘", st.settings.pet),
             ("bubble", "台词气泡", st.settings.bubble),
             ("particles", "粒子效果", st.settings.particles),
             ("keywords", "关键词感知（读聊天内容）", st.settings.keywords),
@@ -883,7 +882,7 @@ pub fn draw_settings(cv: &mut Canvas, st: &AppState, th: Theme, scroll: i32, foc
                 continue;
             }
             let is_switch = matches!(*id,
-                "pet" | "bubble" | "particles" | "keywords" | "slack" | "night"
+                "bubble" | "particles" | "keywords" | "slack" | "night"
                 | "weather_fx" | "tool_pose" | "drag_physics" | "proactive" | "a11y"
                 | "autostart");
             if *id == "weather_test" {
@@ -1299,24 +1298,6 @@ fn draw_fx(cv: &mut Canvas, fx: &WeatherFx, t: f32, w: i32, h: i32, downgrade: b
         }
         _ => {}
     }
-}
-
-/* ---------------- 唤回按钮（关闭桌宠后） ---------------- */
-
-/// 唤回按钮：关掉她之后留一枚小按钮，点一下就能叫回来（其余区域保持透明可穿透）
-pub fn draw_recall(cv: &mut Canvas, th: Theme, hits: &mut Vec<HitRect>) {
-    let s = cv.scale;
-    let m = |x: i32| -> i32 { (x as f32 * s) as i32 };
-    let size = m(64);
-    let x = m(8);
-    let y = m(WIN_H - 72);
-    cv.fill_round(x, y, size, size, size / 2, th.panel());
-    cv.stroke_round(x, y, size, size, size / 2, th.accent());
-    // GDI 画不出彩色 emoji，用「鲸」字代替 🐋
-    let t = "鲸";
-    let tw = cv.text_width(t, FS_TITLE);
-    cv.text(x + (size - tw) / 2, y + size / 2 - m(10), t, FS_TITLE, th.accent());
-    hits.push(HitRect { id: "recall".into(), x, y, w: size, h: size });
 }
 
 /// 未使用占位，避免 dead_code 警告

@@ -13,13 +13,6 @@ pub(crate) fn redraw(app: &mut App) {
     app.hits.clear();
     app.canvas.clear();
 
-    if !app.st.settings.pet {
-        render::draw_recall(&mut app.canvas, theme, &mut app.hits);
-        app.canvas.finish();
-        present(app);
-        return;
-    }
-
     match app.page {
         Page::Pet => {
             // 姿势派生与换装推进都在 tick 里完成，这里只画 shown_pose
