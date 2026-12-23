@@ -245,6 +245,23 @@ def main():
           "OK" if "工作完成（1 个会话），已提示" in tail else "MISSING")
     print("⑯c 不应误判成每日任务 ->", "OK" if "每日任务完成" not in tail else "BAD")
 
+    # ⑰⑱ 日志轮转（旧文件改名 .old.log + 新建同名 .log）：新出现的 .old.log 不能
+    # 把历史里的等待行重放成假警报；轮转后的新文件仍要能侦测
+    shutil.move(WLOG, WLOG + ".old.log")
+    open(WLOG, "w", encoding="utf-8").close()
+    n0 = log_text().count("检测到等待确认")
+    time.sleep(3)
+    n1 = log_text().count("检测到等待确认")
+    print("⑰ 轮转后不重放旧文件历史 ->", "OK" if n1 == n0 else "BAD")
+
+    with open(WLOG, "a", encoding="utf-8") as f:
+        f.write("[2026/12/24 04:00:00.000] [Info] [pid=1] [SessionRunStateMachine] transition"
+                " | sessionId=u | event=WAITING_FOR_PERMISSION | from=tool_executing"
+                " | to=waiting_for_permission | lifecycle=waiting | busy=true\n")
+    time.sleep(3)
+    n2 = log_text().count("检测到等待确认")
+    print("⑱ 轮转后的新日志文件仍能侦测 ->", "OK" if n2 == n1 + 1 else "MISSING")
+
     print("\n================ 日志 ================")
     with open(LOG, encoding="utf-8", errors="replace") as f:
         print(f.read())

@@ -271,8 +271,6 @@ fn logs_root() -> std::path::PathBuf {
 struct LogTail {
     /// 每个候选日志文件已读到的字节偏移
     pos: std::collections::HashMap<std::path::PathBuf, u64>,
-    /// 是否已完成首轮扫描（首轮只记偏移，不重放历史日志）
-    initialized: bool,
 }
 
 static LOG_TAIL: std::sync::OnceLock<std::sync::Mutex<LogTail>> = std::sync::OnceLock::new();
@@ -329,22 +327,18 @@ pub(crate) fn poll_perm_wait(app: &mut App, now: i64) {
     // 超时兜底：3 分钟没等到「离开等待」的日志行就自动清除
     if app.evt_perm_since > 0 && now - app.evt_perm_since > 180_000 {
         app.evt_perm_since = 0;
-        logf("perm-wait: 超时 3 分钟未等到离开等待，自动清除待确认状态");
+        logf_force("perm-wait: 超时 3 分钟未等到离开等待，自动清除待确认状态");
     }
 
     let files = candidate_logs();
     let tail = LOG_TAIL.get_or_init(|| {
         std::sync::Mutex::new(LogTail {
             pos: std::collections::HashMap::new(),
-            initialized: false,
         })
     });
     let Ok(mut t) = tail.lock() else {
         return;
     };
-    // 首次扫描：已有文件从末尾开始，不重放历史日志
-    let first = !t.initialized;
-    t.initialized = true;
     for p in files {
         let Ok(meta) = std::fs::metadata(&p) else {
             continue;
@@ -353,16 +347,26 @@ pub(crate) fn poll_perm_wait(app: &mut App, now: i64) {
         let prev = match t.pos.get(&p).copied() {
             Some(v) => v,
             None => {
-                if first {
-                    t.pos.insert(p.clone(), len);
-                    continue;
-                }
-                0
+                // 首轮：已有文件从末尾开始不重放历史。
+                // 运行中新出现的文件（轮转出的 .old.log、其他工作区新建的日志）同样
+                // 从末尾起——否则会把历史里的 WAITING_FOR_PERMISSION 重放成假警报。
+                t.pos.insert(p.clone(), len);
+                logf_force(&format!(
+                    "perm-wait: 开始尾随 {}（偏移 {}，从末尾起不重放历史）",
+                    p.display(),
+                    len
+                ));
+                continue;
             }
         };
         if len <= prev {
             if len < prev {
                 t.pos.insert(p.clone(), len); // 文件被截断/轮转
+                logf_force(&format!(
+                    "perm-wait: {} 被截断/轮转，偏移重置为 {}",
+                    p.display(),
+                    len
+                ));
             }
             continue;
         }
@@ -408,7 +412,7 @@ fn handle_wait_line(app: &mut App, line: &str, now: i64) {
     } else if line.contains("from=waiting_for_permission") {
         if app.evt_perm_since > 0 {
             app.evt_perm_since = 0;
-            logf("perm-wait: 已离开等待确认（from=waiting_for_permission）");
+            logf_force("perm-wait: 已离开等待确认（from=waiting_for_permission）");
         }
     }
 }
@@ -420,7 +424,7 @@ fn on_perm_wait(app: &mut App, session: &str, now: i64) {
     }
     let (sess_title, is_daily) = lookup_session(session, "");
     if is_daily {
-        logf(&format!(
+        logf_force(&format!(
             "perm-wait: session={} 每日任务会话，跳过提示",
             short_id(session)
         ));
@@ -436,7 +440,7 @@ fn on_perm_wait(app: &mut App, session: &str, now: i64) {
             short_id(session)
         }
     });
-    logf(&format!(
+    logf_force(&format!(
         "perm-wait: 检测到等待确认 session={} -> 提示（toast body={}）",
         short_id(session),
         toast_body
