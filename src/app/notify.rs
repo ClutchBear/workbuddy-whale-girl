@@ -182,28 +182,31 @@ fn handle_event(app: &mut App, txt: &str, now: i64) {
         return;
     }
 
-    // 节流（设计清单 §6.2）
-    let urgent = matches!(kind, "awaiting_approval" | "failed");
-    if now - app.evt_last_fire < 2_000 {
-        return;
-    }
-    if !urgent && now - app.evt_last_fire < 10_000 {
-        return;
-    }
-    if matches!(kind, "completed" | "interrupted") {
-        if let Some((_, t)) = app.evt_session_at.iter().find(|(s, _)| s == &session) {
-            if now - *t < 30_000 {
-                return;
+    // 节流（设计清单 §6.2）；测试通知（test=true）不受节流，也不占节流额度
+    let is_test = v.get("test").and_then(|x| x.as_bool()).unwrap_or(false);
+    if !is_test {
+        let urgent = matches!(kind, "awaiting_approval" | "failed");
+        if now - app.evt_last_fire < 2_000 {
+            return;
+        }
+        if !urgent && now - app.evt_last_fire < 10_000 {
+            return;
+        }
+        if matches!(kind, "completed" | "interrupted") {
+            if let Some((_, t)) = app.evt_session_at.iter().find(|(s, _)| s == &session) {
+                if now - *t < 30_000 {
+                    return;
+                }
             }
         }
-    }
-    app.evt_last_fire = now;
-    if let Some(e) = app.evt_session_at.iter_mut().find(|(s, _)| s == &session) {
-        e.1 = now;
-    } else {
-        app.evt_session_at.push((session, now));
-        if app.evt_session_at.len() > 16 {
-            app.evt_session_at.remove(0);
+        app.evt_last_fire = now;
+        if let Some(e) = app.evt_session_at.iter_mut().find(|(s, _)| s == &session) {
+            e.1 = now;
+        } else {
+            app.evt_session_at.push((session, now));
+            if app.evt_session_at.len() > 16 {
+                app.evt_session_at.remove(0);
+            }
         }
     }
 
@@ -360,6 +363,7 @@ pub(crate) fn write_test_event() -> Result<String, String> {
         "session_id": "selftest",
         "cwd_name": "",
         "kind": "completed",
+        "test": true,
     });
     let body = obj.to_string();
     let tmp = dir.join(format!(".{}.tmp", name));

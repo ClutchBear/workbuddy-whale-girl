@@ -19,7 +19,7 @@
                         │ stdin JSON（只读枚举与 ID）
                         ▼
 ┌───────────── wb-pet-bridge.exe（短命进程，每次事件跑一次）─────────────┐
-│  src/bin/bridge.rs（592 行，自包含：只用 serde_json + std）           │
+│  src/bin/bridge.rs（597 行，自包含：只用 serde_json + std）           │
 │  ├── classify()   事件 → kind（completed/interrupted/failed/          │
 │  │                awaiting_approval/activity）                       │
 │  ├── 30s 节流     PreToolUse 心跳写 %LOCALAPPDATA%\wb-pet\.activity-stamp│
@@ -86,7 +86,7 @@
 | `app/mod.rs` | 207 | `App` 结构体（约 76 个字段，保持扁平）、消息常量、`APP: OnceLock<Mutex<App>>`、重入守卫 `WND_PROC_IN` | 子模块是 `App` 定义处的后代模块，天然能访问私有字段，**不要给字段逐个加 `pub`** |
 | `app/boot.rs` | 237 | `run()`：panic 钩子 → 单实例互斥体 → DPI 感知 → 资源/窗口/托盘 → 采样线程 + 33ms 定时器 → 消息循环；`on_startup` 开场问候与节日换装 | 互斥体句柄刻意不关闭（进程活着 = 持锁）；`WS_EX_LAYERED \| WS_EX_TOPMOST \| WS_EX_TOOLWINDOW`，**不加 `WS_EX_NOACTIVATE`** |
 | `app/sample.rs` | 81 | 只读采样 `%USERPROFILE%\.workbuddy\workbuddy.db` 的 `sessions` 表 → `Status`（`working_active` / `stale` 等）；`open_db_ro()` 供 notify 复用 | `SQLITE_OPEN_READ_ONLY`，连不上降级 `immutable=1`；**绝不写库**；`WORKBUDDY_DB` 可覆盖 |
-| `app/notify.rs` | 404 | Hook 事件消费：每 250ms 扫事件目录 → 节流 → 气泡/立绘/托盘；静默挂起看门狗；菜单「集成状态/测试通知/安装 Hook/卸载 Hook」的后端 | 只读事件文件的枚举与 ID；`processed/` 保留 50 条；看门狗每轮最多一次；托盘通知标题「鲸鱼娘 · <文案>」+ 正文会话标题（`lookup_session`）；每日任务会话跳过；`WORKBUDDY_PET_NOTIFY/TOAST/STALL_MS` 可调 |
+| `app/notify.rs` | 408 | Hook 事件消费：每 250ms 扫事件目录 → 节流 → 气泡/立绘/托盘；静默挂起看门狗；菜单「集成状态/测试通知/安装 Hook/卸载 Hook」的后端 | 只读事件文件的枚举与 ID；`processed/` 保留 50 条；看门狗每轮最多一次；托盘通知标题「鲸鱼娘 · <文案>」+ 正文会话标题（`lookup_session`）；每日任务会话跳过；`WORKBUDDY_PET_NOTIFY/TOAST/STALL_MS` 可调 |
 | `app/speech.rs` | 78 | 台词挑选、打字机气泡（`type_delay` / `start_typing`）、姿势与情绪切换（`set_pose` / `set_mood`）、换装动画状态 `Swap` | `set_bubble` 立即整句显示，`start_typing` 才逐字；换装两段 140ms + 480ms |
 | `app/events.rs` | 60 | 养成事件入口（`apply_event` / `push_quest` / `check_usage_achievements` 已停用为空实现）+ **主动关怀** `maybe_proactive` | 养成三函数保留空实现，调用点无需改动；主动关怀仍生效 |
 | `app/fx.rs` | 35 | 头顶大表情 `burst` 与粒子 `spawn_particles` | 粒子受 `settings.particles` 开关控制；burst 最多 6 个 |
@@ -109,7 +109,7 @@
 | `src/assets.rs` | 146 | 立绘解码/缩放/缓存（目标 360px）与后台预取；emoji 加载 | 首屏 6 张同步解码，其余 120ms 一张；未解好先给透明占位 |
 | `src/weather.rs` | 261 | Open-Meteo 客户端（WinHTTP，5s/10s 超时）：geocoding + forecast、`test_connection` | **城市留空 = 零联网**；失败一律静默；`REFRESH_MS = 10 分钟` |
 | `src/log.rs` | 42 | 日志：`logf`（受 `WORKBUDDY_PET_TRACE=1` 控制）、`logf_force` / `log_always`（强制） | 写 exe 同目录 `workbuddy-pet.log`；启动、panic、单实例退出走强制日志 |
-| `src/bin/bridge.rs` | 592 | 见 §1 图；Hook stdin JSON → 事件文件；装卸 hook 与诊断子命令 | 恒退 0、stdout 为空；`#![windows_subsystem = "windows"]` 防闪黑窗；隐私字段不落盘 |
+| `src/bin/bridge.rs` | 597 | 见 §1 图；Hook stdin JSON → 事件文件；装卸 hook 与诊断子命令 | 恒退 0、stdout 为空；`#![windows_subsystem = "windows"]` 防闪黑窗；隐私字段不落盘 |
 
 ### 2.5 工具、测试与示例
 
@@ -219,7 +219,7 @@ redraw() → Canvas::clear → 按 Page 分派绘制（draw_pet / draw_settings 
 | **多显示器 / 工作区贴边** | `platform/mod.rs` `work_area`（按窗口所在显示器）+ `physics.rs` | 不要按光标取工作区（多屏会钳到别的屏） |
 | **隐藏/显示或命令导致卡死** | `wndproc.rs` 重入守卫 + `show_menu_and_dispatch` | 同线程二次 `lock()` 自死锁，见 §3.2 |
 | **Hook 事件 → 表现映射** | `bin/bridge.rs` `classify` + `app/notify.rs` `handle_event` | 两边 kind 取值要对齐：`completed/interrupted/failed/awaiting_approval/activity` |
-| **事件节流参数（2s/10s/30s）** | `app/notify.rs` `handle_event` | 审批/失败不受完成冷却限制；同会话 30s 合并 |
+| **事件节流参数（2s/10s/30s）** | `app/notify.rs` `handle_event` | 审批/失败不受完成冷却限制；同会话 30s 合并；`test=true` 的测试事件不受节流也不占额度 |
 | **托盘通知标题 / 正文（会话名）** | `app/notify.rs` `handle_event` + `lookup_session` | 标题「鲸鱼娘 · <line>」；正文按 `session_id` 前缀查 DB `sessions` 标题；每日任务（`is_background_automation=1` 或 cwd 末级 `每日任务`）跳过 |
 | **静默挂起看门狗 / 阈值** | `app/notify.rs` `check_stalled` / `stall_ms` | 文案只能写「可能卡住」，不能写「失败」；`WORKBUDDY_PET_STALL_MS` 调试用 |
 | **PreToolUse 心跳节流（30s）** | `bin/bridge.rs` `activity_throttled` / `clear_activity_stamp` | 戳文件 `%LOCALAPPDATA%\wb-pet\.activity-stamp`；明确事件落盘后清戳复位 |

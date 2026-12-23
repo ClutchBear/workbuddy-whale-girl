@@ -213,6 +213,7 @@ fn write_event(
     session: &str,
     cwd_name: &str,
     tool: Option<&str>,
+    test: bool,
 ) -> Result<String, String> {
     let dir = base_dir();
     fs::create_dir_all(&dir).map_err(|e| format!("建目录失败: {e}"))?;
@@ -241,6 +242,10 @@ fn write_event(
     });
     if let Some(t) = tool {
         obj["tool"] = Value::String(t.chars().take(32).collect());
+    }
+    if test {
+        // 测试通知标记：宠物侧据此跳过节流，连点每次都能弹
+        obj["test"] = Value::Bool(true);
     }
     let body = serde_json::to_string(&obj).map_err(|e| e.to_string())?;
     let tmp = dir.join(format!(".{}.tmp", name));
@@ -532,7 +537,7 @@ fn run() {
         return;
     }
     if test_notify {
-        match write_event("Stop", "completed", "selftest", "", None) {
+        match write_event("Stop", "completed", "selftest", "", None, true) {
             Ok(f) => out(&format!("已写入测试事件: {f}\n")),
             Err(e) => out(&format!("写入失败: {e}\n")),
         }
@@ -566,7 +571,7 @@ fn run() {
         None
     };
     match kind {
-        Some(k) => match write_event(&ev, k, &session, &cwd, tool.as_deref()) {
+        Some(k) => match write_event(&ev, k, &session, &cwd, tool.as_deref(), false) {
             Ok(f) => {
                 log_line(&format!(
                     "event={} kind={} session={} cwd={} -> {}",
