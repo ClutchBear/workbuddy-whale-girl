@@ -512,24 +512,26 @@ pub(crate) fn keep_perm_wait(app: &mut App, now: i64) {
     if !waiting_pose {
         set_mood(app, "waiting", now + 3_000, false);
     }
-    if toast_on() && now - app.evt_perm_toast_at >= PERM_TOAST_REPEAT_MS {
+    if now - app.evt_perm_toast_at >= PERM_TOAST_REPEAT_MS {
         app.evt_perm_toast_at = now;
         logf("perm-wait: 重弹托盘通知（通知常驻，系统气球自动消失后补弹）");
-        let tray_title = "鲸鱼娘 · 等待确认";
-        let toast_title = format!("鲸鱼娘 · {}", PERM_LINE);
-        let body = if app.evt_perm_body.is_empty() {
-            "待确认操作".to_string()
-        } else {
-            app.evt_perm_body.clone()
-        };
-        toast_tray(
-            app.hwnd,
-            "waiting",
-            tray_title,
-            &toast_title,
-            &body,
-            NIIF_WARNING.0 | NIIF_NOSOUND.0,
-        );
+        if toast_on() {
+            let tray_title = "鲸鱼娘 · 等待确认";
+            let toast_title = format!("鲸鱼娘 · {}", PERM_LINE);
+            let body = if app.evt_perm_body.is_empty() {
+                "待确认操作".to_string()
+            } else {
+                app.evt_perm_body.clone()
+            };
+            toast_tray(
+                app.hwnd,
+                "waiting",
+                tray_title,
+                &toast_title,
+                &body,
+                NIIF_WARNING.0 | NIIF_NOSOUND.0,
+            );
+        }
     }
 }
 

@@ -129,6 +129,8 @@ def main():
     env["WORKBUDDY_PET_EVENTS"] = EVT
     # 开 trace：四态迁移的判定日志走 logf（默认关闭），不开的话日志是空的
     env["WORKBUDDY_PET_TRACE"] = "1"
+    # 自测的假会话不能往用户桌面弹真实 Windows 托盘通知（否则会看到 body=u 之类的假提醒）
+    env["WORKBUDDY_PET_TOAST"] = "0"
     proc = subprocess.Popen([EXE], cwd=TDIR, env=env)
     print(f"已启动 pid={proc.pid} WORKBUDDY_DB={DB}")
 
