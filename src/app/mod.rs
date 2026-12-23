@@ -72,7 +72,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 pub(crate) const CLASS: PCWSTR = w!("WorkBuddyPetNative");
 pub(crate) const WM_STATUS_UPDATE: u32 = 0x8000 + 1; // WM_APP + 1
-const WM_TEST_DONE: u32 = 0x8000 + 2; // 测试连接后台线程完成
+const WM_TEST_DONE: u32 = 0x8000 + 4; // 测试连接后台线程完成（0x8002 已被 WM_TRAY 占用）
 const WM_WEATHER_DONE: u32 = 0x8000 + 3; // 定时天气刷新后台线程完成
 
 /// 「测试连接」后台线程的结果槽（UI 线程收 WM_TEST_DONE 后取走）

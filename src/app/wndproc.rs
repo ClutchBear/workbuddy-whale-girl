@@ -133,6 +133,13 @@ pub(crate) unsafe fn wnd_proc_locked(mut app: std::sync::MutexGuard<App>, hwnd: 
                 );
             }
             // 不拦截：让 hover 分区互动等逻辑继续走
+            // 游戏页接物跟随（原本单列第二个 WM_MOUSEMOVE 分支，被上面整值匹配吃掉成死代码）
+            if a.page == Page::Game {
+                if let Some(c) = a.st.catch.as_mut() {
+                    let x = ((lparam.0 as i32) & 0xFFFF) as i16 as i32;
+                    core::catch_move(c, x as f32 / WIN_W as f32);
+                }
+            }
         }
         WM_LBUTTONUP => {
             use windows::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture;
@@ -240,14 +247,6 @@ pub(crate) unsafe fn wnd_proc_locked(mut app: std::sync::MutexGuard<App>, hwnd: 
                 a.released = true;
                 apply_release(a, now);
                 // 姿势已派生化：mood/pick-up 过期自动回落，无需在此补写
-            }
-        }
-        WM_MOUSEMOVE => {
-            if a.page == Page::Game {
-                if let Some(c) = a.st.catch.as_mut() {
-                    let x = ((lparam.0 as i32) & 0xFFFF) as i16 as i32;
-                    core::catch_move(c, x as f32 / WIN_W as f32);
-                }
             }
         }
         WM_MOUSEWHEEL => {
