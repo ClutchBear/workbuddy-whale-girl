@@ -250,6 +250,7 @@ cd dist
 - bridge 日志：`%LOCALAPPDATA%\wb-pet\wb-pet-bridge.log`（每行 `event=... kind=... -> 文件名`）
 - 桌宠日志：exe 同目录 `workbuddy-pet.log` 的 `events:` 行，`age_ms` 为事件写入到处理的耗时
 - 排查「点了允许但没气泡」：先看 `wb-pet-bridge.log` 有无 `event=PermissionRequest` 行；没有就是宿主没调用该 hook（例如「AI 安全防护」的内容拦截弹窗不触发 `PermissionRequest`）
+- 排查「有气泡但没有系统通知」：Windows 设置 → 系统 → 通知 里确认**「通知」总开关**和 **`wb-pet.exe`** 两项都开着（注册表 `HKCU\Software\Microsoft\Windows\CurrentVersion\PushNotifications\ToastEnabled` 为 `1`）；总开关关闭时通知只被系统丢弃，宠物侧日志不会有任何报错。前台为全屏应用时系统也可能只把通知收进通知中心而不弹横幅
 
 ### 5. 隐私边界
 
