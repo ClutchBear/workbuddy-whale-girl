@@ -196,6 +196,10 @@ pub(crate) struct App {
     // 静默挂起看门狗（notify.rs）：最后一次 PreToolUse 心跳时刻 / 本轮是否已提示
     evt_activity_at: i64,
     evt_stall_warned: bool,
+    // 待审批兜底（notify.rs 日志尾随）：扫描时刻 / 进入 waiting_for_permission 的时刻(0=未等待) / 上次提示时刻
+    evt_perm_scan: i64,
+    evt_perm_since: i64,
+    evt_perm_last_fire: i64,
 }
 
 pub(crate) static APP: OnceLock<Mutex<App>> = OnceLock::new();

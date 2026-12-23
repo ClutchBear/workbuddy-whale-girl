@@ -169,6 +169,9 @@ pub(crate) fn run() {
             evt_session_at: Vec::new(),
             evt_activity_at: 0,
             evt_stall_warned: false,
+            evt_perm_scan: 0,
+            evt_perm_since: 0,
+            evt_perm_last_fire: 0,
         };
 
         let (x, y) = match (app.st.float_x, app.st.float_y) {

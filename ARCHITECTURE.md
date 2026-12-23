@@ -84,17 +84,17 @@
 
 | 文件 | 行数 | 唯一职责 | 关键约束 |
 |---|---:|---|---|
-| `app/mod.rs` | 209 | `App` 结构体（约 77 个字段，保持扁平）、消息常量、`APP: OnceLock<Mutex<App>>`、重入守卫 `WND_PROC_IN` | 子模块是 `App` 定义处的后代模块，天然能访问私有字段，**不要给字段逐个加 `pub`** |
-| `app/boot.rs` | 238 | `run()`：panic 钩子 → 单实例互斥体 → DPI 感知 → 资源/窗口/托盘 → 采样线程 + 33ms 定时器 → 消息循环；`on_startup` 开场问候与节日换装 | 互斥体句柄刻意不关闭（进程活着 = 持锁）；`WS_EX_LAYERED \| WS_EX_TOPMOST \| WS_EX_TOOLWINDOW`，**不加 `WS_EX_NOACTIVATE`** |
+| `app/mod.rs` | 213 | `App` 结构体（约 80 个字段，保持扁平）、消息常量、`APP: OnceLock<Mutex<App>>`、重入守卫 `WND_PROC_IN` | 子模块是 `App` 定义处的后代模块，天然能访问私有字段，**不要给字段逐个加 `pub`** |
+| `app/boot.rs` | 241 | `run()`：panic 钩子 → 单实例互斥体 → DPI 感知 → 资源/窗口/托盘 → 采样线程 + 33ms 定时器 → 消息循环；`on_startup` 开场问候与节日换装 | 互斥体句柄刻意不关闭（进程活着 = 持锁）；`WS_EX_LAYERED \| WS_EX_TOPMOST \| WS_EX_TOOLWINDOW`，**不加 `WS_EX_NOACTIVATE`** |
 | `app/sample.rs` | 99 | 只读采样 `%USERPROFILE%\.workbuddy\workbuddy.db` 的 `sessions` 表 → `Status`（`working_active` / `stale` / `working_daily` 等）；`open_db_ro()` 供 notify 复用 | `SQLITE_OPEN_READ_ONLY`，连不上降级 `immutable=1`；**绝不写库**；`WORKBUDDY_DB` 可覆盖；`working_daily` = working 会话里每日任务（`is_background_automation!=0` 或 cwd 末级「每日任务」）的个数 |
-| `app/notify.rs` | 408 | Hook 事件消费：每 250ms 扫事件目录 → 节流 → 气泡/立绘/托盘；静默挂起看门狗；菜单「集成状态/测试通知/安装 Hook/卸载 Hook」的后端 | 只读事件文件的枚举与 ID；`processed/` 保留 50 条；看门狗每轮最多一次；托盘通知标题「鲸鱼娘 · <文案>」+ 正文会话标题（`lookup_session`）；每日任务会话跳过；`WORKBUDDY_PET_NOTIFY/TOAST/STALL_MS` 可调 |
+| `app/notify.rs` | 614 | Hook 事件消费：每 250ms 扫事件目录 → 节流 → 气泡/立绘/托盘；静默挂起看门狗；待审批兜底（尾随 WorkBuddy 会话日志读 `WAITING_FOR_PERMISSION` / `from=waiting_for_permission`）；菜单「集成状态/测试通知/安装 Hook/卸载 Hook」的后端 | 只读事件文件的枚举与 ID；`processed/` 保留 50 条；看门狗每轮最多一次；托盘通知标题「鲸鱼娘 · <文案>」+ 正文会话标题（`lookup_session`）；每日任务会话跳过；`WORKBUDDY_PET_NOTIFY/TOAST/STALL_MS/LOGROOT` 可调 |
 | `app/speech.rs` | 78 | 台词挑选、打字机气泡（`type_delay` / `start_typing`）、姿势与情绪切换（`set_pose` / `set_mood`）、换装动画状态 `Swap` | `set_bubble` 立即整句显示，`start_typing` 才逐字；换装两段 140ms + 480ms |
 | `app/events.rs` | 60 | 养成事件入口（`apply_event` / `push_quest` / `check_usage_achievements` 已停用为空实现）+ **主动关怀** `maybe_proactive` | 养成三函数保留空实现，调用点无需改动；主动关怀仍生效 |
 | `app/fx.rs` | 35 | 头顶大表情 `burst` 与粒子 `spawn_particles` | 粒子受 `settings.particles` 开关控制；burst 最多 6 个 |
 | `app/interact.rs` | 265 | 点击吉祥物 `on_click_mascot`（分区 / 连击 / 庆祝）、`feed` / `poke` / `praise`、键盘 `on_key`、文本编辑 `commit_edit`、菜单命令 `on_command`、`bridge_cmd` | 菜单 id 到行为的唯一映射处；`bridge_cmd` 用 `CREATE_NO_WINDOW` 调同目录 bridge |
 | `app/pointer.rs` | 204 | 点击命中区分发 `on_click_point`（设置页开关/输入框/页面跳转）、窗口显隐 `toggle_visible`、位置存档 `save_pos`、天气测试线程 | 设置页新增开关要**同时**改 `render.rs` 的列表与这里的 `match`，缺一处点了没反应 |
 | `app/game.rs` | 61 | 小游戏结算 `finish_game`（入口已移除，保留备用） | 无 UI 入口；`Page::Game` 已标 `dead_code` |
-| `app/tick.rs` | 371 | 主循环 `tick`：气泡/粒子/情绪到期、状态机推进、工作开始/完成、待机大动作、主动关怀、天气定时、自动存档 | 33ms 一帧；只做轻量活，重活（网络/解码）甩后台线程；每日任务完成（上一帧 working 全是每日任务且归零 → `daily_done`）时不弹气泡、不庆祝，只清心跳 |
+| `app/tick.rs` | 380 | 主循环 `tick`：气泡/粒子/情绪到期、状态机推进、工作开始/完成、待机大动作、主动关怀、天气定时、自动存档 | 33ms 一帧；只做轻量活，重活（网络/解码）甩后台线程；每日任务完成（上一帧 working 全是每日任务且归零 → `daily_done`）时不弹气泡、不庆祝，只清心跳；待确认期间（`evt_perm_since>0`）跳过状态机/完成/闲聊气泡 |
 | `app/paint.rs` | 263 | `redraw`：按 `Page` 分派绘制、`present`（`UpdateLayeredWindow`）、`is_light`、`max_scroll` | 列表页固定浅色主题，宠物页跟随系统深浅色；重绘时重建 `hits` |
 | `app/physics.rs` | 108 | 拖拽速度采样 `velocity`、惯性步进 `step_inertia`、松手回弹 `apply_release`、缓动函数 | 拖拽位移只记非零 delta（松手瞬间系统会补同位置 move） |
 | `app/wndproc.rs` | 377 | 窗口过程：重入守卫 `wnd_proc`、消息分发 `wnd_proc_dispatch` / `wnd_proc_locked`、`show_menu_and_dispatch` | 任何 `on_command` / 模态菜单相关改动必读 §3.2 与铁律 8、9 |
@@ -176,6 +176,7 @@
 - `kind=activity`（`PreToolUse` 心跳）**只记 `evt_activity_at`**，不弹气泡、不占节流。
 - 看门狗 `check_stalled`：`working_active > 0` 且距上次心跳超过阈值（默认 5 分钟，`WORKBUDDY_PET_STALL_MS` 可调）⇒ 弹一次「好像卡住了，要不要看一眼？⏳」+ `waiting` 立绘 + `NIIF_WARNING`，**每轮最多一次**（`Stop`/`StopFailure`/本轮结束复位）。
 - `WORKBUDDY_PET_NOTIFY=0` 静音气泡与立绘切换；`WORKBUDDY_PET_TOAST=0` 只关托盘通知。
+- 待审批兜底 `poll_perm_wait`（`notify.rs`）：WorkBuddy 桌面版「允许执行 Bash?」确认卡片只让会话状态机进入 `waiting_for_permission`，**不发任何 Hook**；这里每 300ms 尾随 `%USERPROFILE%\.workbuddy\logs\<date>\*.log`（最新两个日期目录），见到 `event=WAITING_FOR_PERMISSION` 弹「需要你确认一下 ⚠️」+ `waiting` 立绘 + `NIIF_WARNING`，见到 `from=waiting_for_permission` 清除；3 分钟兜底超时；`WORKBUDDY_PET_LOGROOT` 可覆盖日志根（隔离自测用）；等待期间 `tick` 跳过完成/状态机/闲聊气泡，避免「工作完成」台词盖掉提示。
 - 托盘通知受系统总开关 `HKCU\...\PushNotifications\ToastEnabled` 控制，关掉时宠物侧日志**不会有任何报错**。
 
 ### 3.4 绘制链路

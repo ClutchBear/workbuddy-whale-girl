@@ -93,6 +93,14 @@ def main():
 
     env = dict(os.environ)
     env["WORKBUDDY_DB"] = DB
+    # 待审批兜底（日志尾随）用隔离的 WorkBuddy 日志根
+    WLOGS = os.path.join(TDIR, "wlogs")
+    WDAY = os.path.join(WLOGS, "2026-12-24")
+    WLOG = os.path.join(WDAY, "space__selftest.log")
+    shutil.rmtree(WLOGS, ignore_errors=True)
+    os.makedirs(WDAY, exist_ok=True)
+    open(WLOG, "w", encoding="utf-8").close()
+    env["WORKBUDDY_PET_LOGROOT"] = WLOGS
     # 开 trace：四态迁移的判定日志走 logf（默认关闭），不开的话日志是空的
     env["WORKBUDDY_PET_TRACE"] = "1"
     proc = subprocess.Popen([EXE], cwd=TDIR, env=env)
@@ -133,6 +141,27 @@ def main():
          [("u", "working", None, -500, "普通任务", r"D:\workbuddy\space", 0)], 4)
     step("⑩ 普通会话完成 → 期望日志出现「工作完成（1 个会话），已提示」",
          [("u", "completed", None, -100, "普通任务", r"D:\workbuddy\space", 0)], 4)
+
+    # ⑪⑫ 待审批兜底：模拟 WorkBuddy 会话日志进入/离开 waiting_for_permission
+    step("⑪ 普通会话 working（准备触发待确认日志）",
+         [("u", "working", None, -500, "普通任务", r"D:\workbuddy\space", 0)], 3)
+    with open(WLOG, "a", encoding="utf-8") as f:
+        f.write("[2026/12/24 02:53:27.379] [Info] [pid=1] [SessionRunStateMachine] transition"
+                " | sessionId=u | event=WAITING_FOR_PERMISSION | from=tool_executing"
+                " | to=waiting_for_permission | lifecycle=waiting | busy=true"
+                " | queueBusy=true | elapsedSinceLastTransitionMs=1440 | toolName=Bash\n")
+    time.sleep(3)
+    with open(WLOG, "a", encoding="utf-8") as f:
+        f.write("[2026/12/24 02:53:38.741] [Info] [pid=1] [SessionRunStateMachine] transition"
+                " | sessionId=u | event=TOOL_STARTED | from=waiting_for_permission"
+                " | to=tool_executing | lifecycle=running | busy=true\n")
+    time.sleep(3)
+    with open(LOG, encoding="utf-8", errors="replace") as f:
+        txt = f.read()
+    print("⑪ 期望日志出现「perm-wait: 检测到等待确认」 ->",
+          "OK" if "perm-wait: 检测到等待确认 session=u" in txt else "MISSING")
+    print("⑫ 期望日志出现「perm-wait: 已离开等待确认」 ->",
+          "OK" if "perm-wait: 已离开等待确认" in txt else "MISSING")
 
     print("\n================ 日志 ================")
     with open(LOG, encoding="utf-8", errors="replace") as f:

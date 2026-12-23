@@ -229,6 +229,212 @@ fn handle_event(app: &mut App, txt: &str, now: i64) {
     app.st.touch();
 }
 
+/* ===================== 待审批兜底（WorkBuddy 会话日志尾随） ===================== */
+
+// WorkBuddy 桌面版的「允许执行 Bash?」（AI 安全防护审核）确认卡片，只会让
+// SessionRunStateMachine 进入 waiting_for_permission，**不会触发任何 Hook**
+// （2026-12-24 02:53:27 进入等待 → 02:53:38 放行，期间 wb-pet-bridge 零调用）。
+// 这里轻量尾随 ~/.workbuddy/logs 下的会话日志，捕捉这条状态迁移，补上
+// 「需要你确认一下 ⚠️」气泡 + 托盘通知；离开等待时清除标记（tick 据此不再让
+// 「工作完成」气泡把它盖掉）。
+// 日志是 UTF-8 文本，只匹配固定英文枚举串，不读取/保存任何对话内容。
+
+fn logs_root() -> std::path::PathBuf {
+    if let Ok(p) = std::env::var("WORKBUDDY_PET_LOGROOT") {
+        if !p.is_empty() {
+            return std::path::PathBuf::from(p);
+        }
+    }
+    let home = std::env::var("USERPROFILE").unwrap_or_default();
+    std::path::PathBuf::from(home).join(".workbuddy").join("logs")
+}
+
+struct LogTail {
+    /// 每个候选日志文件已读到的字节偏移
+    pos: std::collections::HashMap<std::path::PathBuf, u64>,
+    /// 是否已完成首轮扫描（首轮只记偏移，不重放历史日志）
+    initialized: bool,
+}
+
+static LOG_TAIL: std::sync::OnceLock<std::sync::Mutex<LogTail>> = std::sync::OnceLock::new();
+
+/// 候选日志：`logs/<YYYY-MM-DD>/*.log`（WorkBuddy 日期目录按 UTC 命名，
+/// 本地凌晨可能落在前一天，所以取最新的两个日期目录）；logs 根下的
+/// daemon.log 等不参与。
+fn candidate_logs() -> Vec<std::path::PathBuf> {
+    let root = logs_root();
+    let Ok(rd) = std::fs::read_dir(&root) else {
+        return Vec::new();
+    };
+    let mut dirs: Vec<std::path::PathBuf> = rd
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_dir())
+        .filter(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .map(|s| s.len() == 10 && s.as_bytes()[4] == b'-' && s.as_bytes()[7] == b'-')
+                .unwrap_or(false)
+        })
+        .collect();
+    dirs.sort();
+    let mut out = Vec::new();
+    for d in dirs.into_iter().rev().take(2) {
+        if let Ok(rd) = std::fs::read_dir(&d) {
+            for e in rd.flatten() {
+                let p = e.path();
+                if p.is_file() && p.extension().map(|x| x == "log").unwrap_or(false) {
+                    out.push(p);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// 取一行日志里 `key` 后面的值（到空格或 `|` 为止）
+fn field_after<'a>(line: &'a str, key: &str) -> Option<&'a str> {
+    let i = line.find(key)?;
+    let rest = &line[i + key.len()..];
+    let end = rest.find([' ', '|']).unwrap_or(rest.len());
+    Some(&rest[..end])
+}
+
+/// 每帧调用（内部 300ms 节流）：尾随 WorkBuddy 会话日志，侦测待审批状态。
+pub(crate) fn poll_perm_wait(app: &mut App, now: i64) {
+    if now - app.evt_perm_scan < 300 {
+        return;
+    }
+    app.evt_perm_scan = now;
+
+    // 超时兜底：3 分钟没等到「离开等待」的日志行就自动清除
+    if app.evt_perm_since > 0 && now - app.evt_perm_since > 180_000 {
+        app.evt_perm_since = 0;
+        logf("perm-wait: 超时 3 分钟未等到离开等待，自动清除待确认状态");
+    }
+
+    let files = candidate_logs();
+    let tail = LOG_TAIL.get_or_init(|| {
+        std::sync::Mutex::new(LogTail {
+            pos: std::collections::HashMap::new(),
+            initialized: false,
+        })
+    });
+    let Ok(mut t) = tail.lock() else {
+        return;
+    };
+    // 首次扫描：已有文件从末尾开始，不重放历史日志
+    let first = !t.initialized;
+    t.initialized = true;
+    for p in files {
+        let Ok(meta) = std::fs::metadata(&p) else {
+            continue;
+        };
+        let len = meta.len();
+        let prev = match t.pos.get(&p).copied() {
+            Some(v) => v,
+            None => {
+                if first {
+                    t.pos.insert(p.clone(), len);
+                    continue;
+                }
+                0
+            }
+        };
+        if len <= prev {
+            if len < prev {
+                t.pos.insert(p.clone(), len); // 文件被截断/轮转
+            }
+            continue;
+        }
+        let mut buf = Vec::new();
+        {
+            use std::io::{Read, Seek, SeekFrom};
+            let Ok(mut f) = std::fs::File::open(&p) else {
+                continue;
+            };
+            if f.seek(SeekFrom::Start(prev)).is_err() {
+                continue;
+            }
+            let n = (len - prev).min(1 << 20) as usize;
+            let mut chunk = vec![0u8; n];
+            match f.read(&mut chunk) {
+               Ok(got) if got > 0 => buf.extend_from_slice(&chunk[..got]),
+                _ => continue,
+            }
+        }
+        // 只消费到最后一个完整行，半行留到下次
+        let Some(last_nl) = buf.iter().rposition(|b| *b == b'\n') else {
+            continue;
+        };
+        let text = String::from_utf8_lossy(&buf[..=last_nl]).into_owned();
+        t.pos.insert(p.clone(), prev + (last_nl + 1) as u64);
+        for line in text.lines() {
+            handle_wait_line(app, line, now);
+        }
+    }
+}
+
+fn short_id(s: &str) -> String {
+    s.chars().take(8).collect()
+}
+
+fn handle_wait_line(app: &mut App, line: &str, now: i64) {
+    if !line.contains("SessionRunStateMachine") {
+        return;
+    }
+    if line.contains("event=WAITING_FOR_PERMISSION") {
+        let session = field_after(line, "sessionId=").unwrap_or("").to_string();
+        on_perm_wait(app, &session, now);
+    } else if line.contains("from=waiting_for_permission") {
+        if app.evt_perm_since > 0 {
+            app.evt_perm_since = 0;
+            logf("perm-wait: 已离开等待确认（from=waiting_for_permission）");
+        }
+    }
+}
+
+fn on_perm_wait(app: &mut App, session: &str, now: i64) {
+    // 同一轮 2 秒内的重复迁移行只提示一次
+    if app.evt_perm_since > 0 && now - app.evt_perm_last_fire < 2_000 {
+        return;
+    }
+    let (sess_title, is_daily) = lookup_session(session, "");
+    if is_daily {
+        logf(&format!(
+            "perm-wait: session={} 每日任务会话，跳过提示",
+            short_id(session)
+        ));
+        return;
+    }
+    let line = "需要你确认一下 ⚠️";
+    let tray_title = "鲸鱼娘 · 等待确认";
+    let toast_title = format!("鲸鱼娘 · {}", line);
+    let toast_body = sess_title.unwrap_or_else(|| {
+        if session.is_empty() {
+            "待确认操作".to_string()
+        } else {
+            short_id(session)
+        }
+    });
+    logf(&format!(
+        "perm-wait: 检测到等待确认 session={} -> 提示（toast body={}）",
+        short_id(session),
+        toast_body
+    ));
+    app.evt_perm_since = now;
+    app.evt_perm_last_fire = now;
+    if !notify_on() {
+        return;
+    }
+    set_bubble(app, line, now);
+    set_mood(app, "waiting", now + 3_000, true);
+    if toast_on() {
+        toast_tray(app.hwnd, "waiting", tray_title, &toast_title, &toast_body, NIIF_WARNING.0);
+    }
+    app.st.touch();
+}
+
 /* ============================ 静默挂起看门狗（§6.4） ============================ */
 
 /// 距上次 PreToolUse 心跳超过这个时长且仍在 working ⇒ 提示「可能卡住」

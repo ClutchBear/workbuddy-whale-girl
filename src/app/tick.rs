@@ -10,6 +10,10 @@ pub(crate) fn tick(app: &mut App, now: i64) {
 
     // Hook 事件（完成 / 失败 / 待确认）——每 250ms 扫一次事件目录
     poll_events(app, now);
+    // 待审批兜底（WorkBuddy 日志尾随）：部分确认卡片不发 Hook，见 notify.rs
+    poll_perm_wait(app, now);
+    // 正在等用户确认（日志侦测到 waiting_for_permission 且未离开）
+    let perm_waiting = app.evt_perm_since > 0;
 
     for p in app.particles.iter_mut() {
         p.x += p.vx;
@@ -97,7 +101,7 @@ pub(crate) fn tick(app: &mut App, now: i64) {
         app.prev.since = c.since;
         app.stuck_since = now;
         app.mood = None;
-        if !c.line.is_empty() && !daily_done {
+        if !c.line.is_empty() && !daily_done && !perm_waiting {
             set_bubble(app, &c.line, now);
         }
         let mut pose = c.pose.unwrap_or("idle-cute").to_string();
@@ -125,14 +129,19 @@ pub(crate) fn tick(app: &mut App, now: i64) {
             ));
         } else {
             logf(&format!("events: 工作完成（{} 个会话），已提示", app.prev_working));
-            app.st.usage.successes += 1;
-            apply_event(app, Event::Success, now, None);
-            push_quest(app, "success", 1, now);
-            // 原版 success 状态变化：burst("★") + spawnParticles(12)
-            burst(app, 0x2b50, now);
-            spawn_particles(app, 12, 1, 1);
-            set_mood(app, "success", now + 3_000, true); // 原版 STATE_HOLD success 3000
-            say(app, "work", "success", now);
+            if perm_waiting {
+                // 等用户确认期间：不弹「任务完成」台词，免得把待确认气泡盖掉
+                logf("events: 等待确认中，跳过「工作完成」气泡");
+            } else {
+                app.st.usage.successes += 1;
+                apply_event(app, Event::Success, now, None);
+                push_quest(app, "success", 1, now);
+                // 原版 success 状态变化：burst("★") + spawnParticles(12)
+                burst(app, 0x2b50, now);
+                spawn_particles(app, 12, 1, 1);
+                set_mood(app, "success", now + 3_000, true); // 原版 STATE_HOLD success 3000
+                say(app, "work", "success", now);
+            }
         }
         // 本轮结束：清心跳与看门狗标记（§6.4）
         app.evt_activity_at = 0;
@@ -259,7 +268,7 @@ pub(crate) fn tick(app: &mut App, now: i64) {
             + app.rng.idx((core::IDLE_CHAT_MAX_MS - core::IDLE_CHAT_MIN_MS) as usize) as i64;
         let hour = core::local_time(now).hour;
         let quiet = app.st.settings.night && core::is_late_night(hour);
-        if !quiet && app.state_name != "tool" && app.st.settings.bubble {
+        if !quiet && app.state_name != "tool" && app.st.settings.bubble && !perm_waiting {
             let topic = core::classify_task(&app.status.title);
             let l = if topic != "general" {
                 core::pick_dialogue_avoid_recent("context", topic, 0, &mut app.rng, &app.st.recent_lines)
