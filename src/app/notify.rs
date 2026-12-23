@@ -242,13 +242,18 @@ fn handle_event(app: &mut App, txt: &str, now: i64) {
     set_bubble(app, line, now);
     set_mood(app, pose, now + 3_000, true);
     let toast_title = format!("鲸鱼娘 · {}", line);
-    let toast_body = sess_title.unwrap_or_else(|| {
-        if cwd.is_empty() {
-            "测试通知".to_string()
-        } else {
-            cwd.to_string()
-        }
-    });
+    let toast_body = if kind == "awaiting_approval" {
+        // 待审批：第二行固定为「当前任务名」（与任务完成通知一致），不显示目录名
+        perm_task_name(&session, cwd)
+    } else {
+        sess_title.unwrap_or_else(|| {
+            if cwd.is_empty() {
+                "测试通知".to_string()
+            } else {
+                cwd.to_string()
+            }
+        })
+    };
     logf(&format!("events: toast title={} body={}", toast_title, toast_body));
     if toast_on() {
         toast_tray(app.hwnd, pose, tray_title, &toast_title, &toast_body, flags);
@@ -426,6 +431,47 @@ fn sess_match(a: &str, b: &str) -> bool {
 }
 
 /// 记录进入「等待确认」：会话前缀用于后续事件判离开，正文供托盘重弹复用
+/// 待审批通知的「当前任务名」：与「任务完成」通知第二行同样取会话标题；
+/// 按待确认会话查不到时退回当前活跃 working 会话的标题，最后才用 cwd 末级 / 会话短 ID。
+fn perm_task_name(session: &str, cwd_name: &str) -> String {
+    let (title, _) = lookup_session(session, "");
+    if let Some(t) = title {
+        return t;
+    }
+    if let Some(t) = active_task_title() {
+        return t;
+    }
+    if !cwd_name.trim().is_empty() {
+        return cwd_name.trim().to_string();
+    }
+    if session.is_empty() {
+        "待确认操作".to_string()
+    } else {
+        short_id(session)
+    }
+}
+
+/// 当前活跃（working）会话的标题，作为待审批通知第二行的兜底
+fn active_task_title() -> Option<String> {
+    let con = open_db_ro()?;
+    let mut q = con
+        .prepare(
+            "SELECT COALESCE(NULLIF(custom_title,''), NULLIF(title,''), '') FROM sessions \
+             WHERE deleted_at IS NULL AND status='working' \
+             ORDER BY updated_at DESC LIMIT 1",
+        )
+        .ok()?;
+    let mut rows = q.query([]).ok()?;
+    let r = rows.next().ok()??;
+    let t: String = r.get(0).unwrap_or_default();
+    let t = t.trim();
+    if t.is_empty() {
+        None
+    } else {
+        Some(t.to_string())
+    }
+}
+
 fn set_perm_wait(app: &mut App, session: &str, body: &str, now: i64) {
     app.evt_perm_since = now;
     app.evt_perm_last_fire = now;
@@ -504,7 +550,7 @@ fn on_perm_wait(app: &mut App, session: &str, now: i64) {
     if app.evt_perm_since > 0 && now - app.evt_perm_last_fire < 2_000 {
         return;
     }
-    let (sess_title, is_daily) = lookup_session(session, "");
+    let (_, is_daily) = lookup_session(session, "");
     if is_daily {
         logf_force(&format!(
             "perm-wait: session={} 每日任务会话，跳过提示",
@@ -515,16 +561,11 @@ fn on_perm_wait(app: &mut App, session: &str, now: i64) {
     let line = PERM_LINE;
     let tray_title = "鲸鱼娘 · 等待确认";
     let toast_title = format!("鲸鱼娘 · {}", line);
-    let toast_body = sess_title.unwrap_or_else(|| {
-        if session.is_empty() {
-            "待确认操作".to_string()
-        } else {
-            short_id(session)
-        }
-    });
+    let toast_body = perm_task_name(session, "");
     logf_force(&format!(
-        "perm-wait: 检测到等待确认 session={} -> 提示（toast body={}）",
+        "perm-wait: 检测到等待确认 session={} -> 提示（toast title={} body={}）",
         short_id(session),
+        toast_title,
         toast_body
     ));
     set_perm_wait(app, session, &toast_body, now);
