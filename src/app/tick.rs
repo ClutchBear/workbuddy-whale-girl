@@ -10,6 +10,8 @@ pub(crate) fn tick(app: &mut App, now: i64) {
 
     // Hook 事件（完成 / 失败 / 待确认）——每 250ms 扫一次事件目录
     poll_events(app, now);
+    // working 判活：DB 心跳新鲜 或 该会话 2 分钟内有 Hook 心跳（DB updated_at 在长任务里会冻住）
+    refresh_active(app, now);
     // 待审批兜底（WorkBuddy 日志尾随）：部分确认卡片不发 Hook，见 notify.rs
     poll_perm_wait(app, now);
     // 正在等用户确认（日志侦测到 waiting_for_permission 且未离开）
@@ -78,7 +80,7 @@ pub(crate) fn tick(app: &mut App, now: i64) {
     }
 
     /* ---- 状态机 ---- */
-    // 上一帧 working 全是每日任务、这一帧归零 ⇒ 每日任务刚完成：不弹提示
+    // 上一帧活跃 working 全是每日任务、这一帧归零 ⇒ 每日任务刚完成：不弹提示
     let daily_done = app.prev_working > 0
         && app.status.working_active == 0
         && app.status.db_ok

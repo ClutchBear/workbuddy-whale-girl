@@ -14,6 +14,8 @@
 /_selftest/workbuddy-pet.exe
 /_selftest/workbuddy-pet.log
 /_selftest/fake.db
+/_selftest/events/
+/_selftest/wlogs/
 
 # ⚠️ tools/app.res 必须入库（build.rs 要链接它）
 #    它是 app.rc 经 rc.exe 编译的二进制资源，入库后无 Windows SDK 的环境也能构建，

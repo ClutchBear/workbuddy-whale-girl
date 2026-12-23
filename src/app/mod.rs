@@ -85,6 +85,9 @@ pub(crate) static WX_OUT: std::sync::Mutex<Option<crate::weather::Weather>> = st
 pub(crate) const POLL_MS: u64 = 1500;
 /// 心跳超过这个时长没更新就判为悬挂（崩溃残留的 working 记录）
 pub(crate) const STALE_MS: i64 = 10 * 60_000;
+/// Hook 心跳（PreToolUse）在这么久内出现过 ⇒ 该会话仍在干活（DB updated_at 在长任务里
+/// 不一定刷新，不能只靠它判活）；桥侧全局 30s 节流，多会话时单个会话可能 >60s 才轮到一次
+pub(crate) const HOOK_ALIVE_MS: i64 = 120_000;
 
 /* ============================ 应用状态 ============================ */
 
@@ -193,6 +196,8 @@ pub(crate) struct App {
     evt_seen: Vec<String>,
     evt_last_fire: i64,
     evt_session_at: Vec<(String, i64)>,
+    /// 心跳事件里的会话前缀 → 最近一次活动时刻（判活：DB updated_at 不可靠时兜底）
+    evt_sess_active: Vec<(String, i64)>,
     // 静默挂起看门狗（notify.rs）：最后一次 PreToolUse 心跳时刻 / 本轮是否已提示
     evt_activity_at: i64,
     evt_stall_warned: bool,

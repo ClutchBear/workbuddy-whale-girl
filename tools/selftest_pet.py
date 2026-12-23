@@ -2,6 +2,7 @@
 
 用法：python selftest_pet.py
 """
+import json
 import os
 import shutil
 import sqlite3
@@ -24,8 +25,10 @@ now_ms = lambda: int(time.time() * 1000)
 
 def kill():
     # errors="replace"：taskkill 在本机以 GBK 输出，别让解码失败打断整个测试
-    subprocess.run(["taskkill", "/F", "/IM", "workbuddy-pet.exe"],
-                   capture_output=True, text=True, errors="replace")
+    # 两个进程名都杀：旧名 workbuddy-pet.exe 与现役 wb-pet.exe（单实例互斥体会拦住自测）
+    for name in ("workbuddy-pet.exe", "wb-pet.exe"):
+        subprocess.run(["taskkill", "/F", "/IM", name],
+                       capture_output=True, text=True, errors="replace")
 
 
 def make_db(rows):
@@ -50,6 +53,25 @@ def make_db(rows):
         )
     con.commit()
     con.close()
+
+
+EVT = os.path.join(TDIR, "events")
+EVT_SEQ = 0
+
+
+def emit(kind, session, cwd=""):
+    """直接写一条事件文件模拟 bridge（kind=activity 即 PreToolUse 心跳）"""
+    global EVT_SEQ
+    EVT_SEQ += 1
+    ts = now_ms()
+    with open(os.path.join(EVT, f"{ts}_{EVT_SEQ}.json"), "w", encoding="utf-8") as f:
+        json.dump({"v": 1, "kind": kind, "session_id": session, "cwd_name": cwd,
+                   "ts": ts, "test": True}, f)
+
+
+def log_text():
+    with open(LOG, encoding="utf-8", errors="replace") as f:
+        return f.read()
 
 
 def step(title, rows, wait):
@@ -101,6 +123,10 @@ def main():
     os.makedirs(WDAY, exist_ok=True)
     open(WLOG, "w", encoding="utf-8").close()
     env["WORKBUDDY_PET_LOGROOT"] = WLOGS
+    # 隔离事件目录：别让自测宠物把真实通知事件吃掉/被真实心跳干扰
+    shutil.rmtree(EVT, ignore_errors=True)
+    os.makedirs(EVT, exist_ok=True)
+    env["WORKBUDDY_PET_EVENTS"] = EVT
     # 开 trace：四态迁移的判定日志走 logf（默认关闭），不开的话日志是空的
     env["WORKBUDDY_PET_TRACE"] = "1"
     proc = subprocess.Popen([EXE], cwd=TDIR, env=env)
@@ -162,6 +188,62 @@ def main():
           "OK" if "perm-wait: 检测到等待确认 session=u" in txt else "MISSING")
     print("⑫ 期望日志出现「perm-wait: 已离开等待确认」 ->",
           "OK" if "perm-wait: 已离开等待确认" in txt else "MISSING")
+
+    # ⑬⑭⑮ 多任务判活：DB updated_at 冻结的长任务靠 Hook 心跳保持 working
+    print("\n--- ⑬ 多任务：B 的 DB 时间戳在 3 小时前，但有 Hook 心跳 → 应保持 running ---")
+    p0 = len(log_text())
+    make_db([
+        ("a1-task_session", "working", None, -500, "挂机破坏神", ROOT, 0),
+        ("b2-long_task_sess", "working", None, -3 * 3600 * 1000, "长任务", ROOT, 0),
+    ])
+    emit("activity", "b2-long_task_s")
+    time.sleep(6)
+    tail = log_text()[p0:]
+    print("⑬ 期望 base=running ->", "OK" if "base=running" in tail else "MISSING")
+
+    print("\n--- ⑭ A 完成（Stop+DB completed），B 仍在跑 → 不应弹完成、应保持 running ---")
+    p1 = len(log_text())
+    make_db([
+        ("a1-task_session", "completed", None, -100, "挂机破坏神", ROOT, 0),
+        ("b2-long_task_sess", "working", None, -3 * 3600 * 1000, "长任务", ROOT, 0),
+    ])
+    emit("completed", "a1-task_sessio")
+    time.sleep(6)
+    tail = log_text()[p1:]
+    print("⑭a 期望 base=running ->", "OK" if "base=running" in tail else "MISSING")
+    print("⑭b 不应出现「工作完成」 ->", "OK" if "工作完成" not in tail else "BAD")
+
+    print("\n--- ⑮ B 也完成（Stop+DB completed）→ 应走「工作完成（1 个会话），已提示」 ---")
+    p2 = len(log_text())
+    make_db([
+        ("a1-task_session", "completed", None, -100, "挂机破坏神", ROOT, 0),
+        ("b2-long_task_sess", "completed", None, -100, "长任务", ROOT, 0),
+    ])
+    emit("completed", "b2-long_task_s")
+    time.sleep(5)
+    tail = log_text()[p2:]
+    print("⑮ 期望「工作完成（1 个会话），已提示」 ->",
+          "OK" if "工作完成（1 个会话），已提示" in tail else "MISSING")
+
+    print("\n--- ⑯ 幽灵每日任务行（updated 3 小时前、无心跳）+ 普通任务 → 完成应照常提示 ---")
+    p3 = len(log_text())
+    make_db([
+        ("z-ghost_daily", "working", None, -3 * 3600 * 1000, "备份", ROOT + r"\每日任务", 1),
+        ("t2-real_task", "working", None, -500, "普通任务", ROOT, 0),
+    ])
+    time.sleep(5)
+    tail = log_text()[p3:]
+    print("⑯a 期望 base=running ->", "OK" if "base=running" in tail else "MISSING")
+    p4 = len(log_text())
+    make_db([
+        ("z-ghost_daily", "working", None, -3 * 3600 * 1000, "备份", ROOT + r"\每日任务", 1),
+        ("t2-real_task", "completed", None, -100, "普通任务", ROOT, 0),
+    ])
+    time.sleep(5)
+    tail = log_text()[p4:]
+    print("⑯b 期望「工作完成（1 个会话），已提示」 ->",
+          "OK" if "工作完成（1 个会话），已提示" in tail else "MISSING")
+    print("⑯c 不应误判成每日任务 ->", "OK" if "每日任务完成" not in tail else "BAD")
 
     print("\n================ 日志 ================")
     with open(LOG, encoding="utf-8", errors="replace") as f:

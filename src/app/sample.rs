@@ -4,18 +4,58 @@ use super::*;
 
 /* ============================ WorkBuddy 采样 ============================ */
 
+/// 数据库里一条 status='working' 的会话（判活前）
+#[derive(Clone, Default)]
+pub(crate) struct WorkingSess {
+    pub(crate) id: String,
+    pub(crate) updated_at: i64,
+    /// 每日任务（后台自动化 / cwd 末级「每日任务」）
+    pub(crate) daily: bool,
+}
+
 #[derive(Clone, Default)]
 pub(crate) struct Status {
+    /// 数据库里 status='working' 的总数（含已悬挂的幽灵行）
     pub(crate) working: i32,
-    /// status='working' 中属于每日任务（后台自动化 / cwd 末级「每日任务」）的会话数
+    /// 活跃 working 中属于每日任务的会话数（由 refresh_active 在 tick 里算）
     pub(crate) working_daily: i32,
+    /// 活跃 working 数（DB 心跳新鲜 或 Hook 心跳新鲜；由 refresh_active 在 tick 里算）
     pub(crate) working_active: i32,
+    /// DB 里的 working 会话明细（判活输入）
+    pub(crate) working_sessions: Vec<WorkingSess>,
     pub(crate) total: i32,
     pub(crate) title: String,
     pub(crate) db_ok: bool,
     pub(crate) sampled_at: i64,
     pub(crate) latest: i64,
     pub(crate) stale: bool,
+}
+
+/// 判活：一条 working 会话算不算「还在干活」。
+/// 长任务跑超过 10 分钟时 WorkBuddy 常常不刷新 sessions.updated_at（实测本会话
+/// 04:30:55 开场后工具调用不断、updated_at 一直冻在 04:30:55），只靠它会把真在跑
+/// 的任务误判成悬挂 ⇒ 一个任务完成、另一个长任务还在跑时，宠物直接切 afk 睡觉。
+/// 所以再加一路：该会话 2 分钟内有过 Hook 心跳（PreToolUse / activity 事件）。
+/// 崩溃残留的幽灵行两路都没有（updated_at 很旧、也从不发心跳）⇒ 仍被正确排除。
+pub(crate) fn refresh_active(app: &mut App, now: i64) {
+    let mut active = 0;
+    let mut active_daily = 0;
+    for ws in &app.status.working_sessions {
+        let fresh_db = ws.updated_at > 0 && now - ws.updated_at <= STALE_MS;
+        let fresh_hook = !ws.id.is_empty()
+            && app
+                .evt_sess_active
+                .iter()
+                .any(|(s, t)| ws.id.starts_with(s.as_str()) && now - *t <= HOOK_ALIVE_MS);
+        if fresh_db || fresh_hook {
+            active += 1;
+            if ws.daily {
+                active_daily += 1;
+            }
+        }
+    }
+    app.status.working_active = active;
+    app.status.working_daily = active_daily;
 }
 
 pub(crate) fn db_path() -> std::path::PathBuf {
@@ -44,29 +84,36 @@ pub(crate) fn sample() -> Status {
         return st;
     };
     st.db_ok = true;
+    // working 会话明细（updated_at 倒序）：计数 / 标题 / 判活输入一次查完
     if let Ok(mut q) = con.prepare(
-        "SELECT COUNT(*), MAX(updated_at) FROM sessions WHERE deleted_at IS NULL AND status='working'",
-    ) {
-        if let Ok(mut rows) = q.query([]) {
-            if let Ok(Some(r)) = rows.next() {
-                st.working = r.get::<_, i32>(0).unwrap_or(0);
-                st.latest = r.get::<_, i64>(1).unwrap_or(0);
-            }
-        }
-    }
-    // 每日任务会话计数：完成时按「本轮全是每日任务」跳过气泡/庆祝提示
-    if let Ok(mut q) = con.prepare(
-        "SELECT COALESCE(cwd,''), COALESCE(is_background_automation,0) FROM sessions \
-         WHERE deleted_at IS NULL AND status='working'",
+        "SELECT id, COALESCE(title,''), COALESCE(cwd,''), COALESCE(is_background_automation,0), updated_at \
+         FROM sessions WHERE deleted_at IS NULL AND status='working' ORDER BY updated_at DESC",
     ) {
         if let Ok(mut rows) = q.query([]) {
             while let Ok(Some(r)) = rows.next() {
-                let c: String = r.get::<_, String>(0).unwrap_or_default();
-                let bg: i64 = r.get::<_, i64>(1).unwrap_or(0);
+                let id: String = r.get::<_, String>(0).unwrap_or_default();
+                let t: String = r.get::<_, String>(1).unwrap_or_default();
+                let c: String = r.get::<_, String>(2).unwrap_or_default();
+                let bg: i64 = r.get::<_, i64>(3).unwrap_or(0);
+                let up: i64 = r.get::<_, i64>(4).unwrap_or(0);
                 let leaf = c.trim_end_matches(['\\', '/']).rsplit(['\\', '/']).next().unwrap_or("");
-                if bg != 0 || leaf == "每日任务" {
-                    st.working_daily += 1;
+                st.working += 1;
+                if up > st.latest {
+                    st.latest = up;
                 }
+                // 活跃会话标题：取 updated_at 最新的一条，缺标题回落 cwd 末级
+                if st.title.is_empty() {
+                    if !t.trim().is_empty() {
+                        st.title = t.trim().to_string();
+                    } else if !c.is_empty() {
+                        st.title = leaf.to_string();
+                    }
+                }
+                st.working_sessions.push(WorkingSess {
+                    id,
+                    updated_at: up,
+                    daily: bg != 0 || leaf == "每日任务",
+                });
             }
         }
     }
@@ -77,23 +124,6 @@ pub(crate) fn sample() -> Status {
             }
         }
     }
-    // 活跃会话标题：既用于信息条，也当作「任务内容 / 关键词」的输入
-    if let Ok(mut q) = con.prepare(
-        "SELECT COALESCE(title,''), COALESCE(cwd,'') FROM sessions WHERE deleted_at IS NULL AND status='working' ORDER BY updated_at DESC LIMIT 1",
-    ) {
-        if let Ok(mut rows) = q.query([]) {
-            if let Ok(Some(r)) = rows.next() {
-                let t: String = r.get::<_, String>(0).unwrap_or_default();
-                let c: String = r.get::<_, String>(1).unwrap_or_default();
-                st.title = if t.is_empty() {
-                    c.rsplit(['\\', '/']).next().unwrap_or("").to_string()
-                } else {
-                    t
-                };
-            }
-        }
-    }
     st.stale = st.working > 0 && st.latest > 0 && (now - st.latest) > STALE_MS;
-    st.working_active = if st.stale { 0 } else { st.working };
     st
 }

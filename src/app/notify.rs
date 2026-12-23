@@ -151,6 +151,18 @@ fn handle_event(app: &mut App, txt: &str, now: i64) {
     // 心跳事件（PreToolUse）：只记时刻，不弹气泡、不占节流额度
     if kind == "activity" {
         app.evt_activity_at = now;
+        // 判活：按会话记最近一次心跳（DB updated_at 在长任务里不一定刷新）
+        if !session.is_empty() {
+            let sid: String = session.chars().take(16).collect();
+            if let Some(e) = app.evt_sess_active.iter_mut().find(|(s, _)| *s == sid) {
+                e.1 = now;
+            } else {
+                app.evt_sess_active.push((sid, now));
+                if app.evt_sess_active.len() > 16 {
+                    app.evt_sess_active.remove(0);
+                }
+            }
+        }
         return;
     }
 
@@ -171,6 +183,13 @@ fn handle_event(app: &mut App, txt: &str, now: i64) {
     app.evt_activity_at = 0;
     if matches!(kind, "completed" | "failed" | "interrupted") {
         app.evt_stall_warned = false;
+        // 终态事件：该会话本轮结束，立刻退出「心跳判活」（其余会话不受影响）
+        if !session.is_empty() {
+            let sid: String = session.chars().take(16).collect();
+            app.evt_sess_active.retain(|(s, _)| {
+                !sid.starts_with(s.as_str()) && !s.starts_with(sid.as_str())
+            });
+        }
     }
     // 每日任务（后台自动化会话）不打扰：不弹气泡、不发系统通知
     let (sess_title, is_daily) = lookup_session(&session, cwd);
