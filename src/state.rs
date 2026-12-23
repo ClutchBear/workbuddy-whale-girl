@@ -48,6 +48,9 @@ pub struct Settings {
     pub proactive: bool,
     /// 无障碍模式（键盘可达 + 状态播报）
     pub a11y: bool,
+    /// 开机自启（登录 Windows 后自动启动；以注册表 Run 键实际状态为准）
+    #[serde(default)]
+    pub autostart: bool,
     /// 他怎么称呼我（用于台词替换「主人」）
     pub title: String,
     /// 她的自称（留空 = 鲸鱼娘）
@@ -73,6 +76,7 @@ impl Default for Settings {
             drag_physics: true,
             proactive: true,
             a11y: false,
+            autostart: false,
             title: "主人".to_string(),
             self_name: String::new(),
             weather_city: String::new(),
@@ -190,6 +194,8 @@ impl AppState {
         if st.settings.title.is_empty() {
             st.settings.title = "主人".to_string();
         }
+        // 开机自启以注册表实际状态为准（用户可能手动删过 Run 项或移动过 exe）
+        st.settings.autostart = crate::platform::autostart::is_enabled();
         st
     }
 

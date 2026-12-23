@@ -141,6 +141,23 @@ pub(crate) fn on_click_point(app: &mut App, x: i32, y: i32, now: i64) {
             "drag_physics" => app.st.settings.drag_physics = !app.st.settings.drag_physics,
             "proactive" => app.st.settings.proactive = !app.st.settings.proactive,
             "a11y" => app.st.settings.a11y = !app.st.settings.a11y,
+            "autostart" => {
+                let target = !app.st.settings.autostart;
+                match crate::platform::autostart::set_enabled(target) {
+                    Ok(()) => {
+                        app.st.settings.autostart = target;
+                        set_bubble(
+                            app,
+                            if target { "好嘞，下次登录我会自己醒来～" } else { "开机自启关掉啦～" },
+                            now,
+                        );
+                    }
+                    Err(e) => {
+                        logf_force(&format!("autostart: 设置失败: {e}"));
+                        set_bubble(app, "自启设置没成功，详情看日志", now);
+                    }
+                }
+            }
             "weather_city" => {
                 app.editing = Editing::City;
                 app.edit_buf = app.st.settings.weather_city.clone();

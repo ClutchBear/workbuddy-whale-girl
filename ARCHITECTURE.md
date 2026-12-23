@@ -75,8 +75,9 @@
 
 | 文件 | 行数 | 唯一职责 | 关键约束 |
 |---|---:|---|---|
-| `platform/mod.rs` | 63 | 时间 `now_ms`、显示器工作区 `work_area`、默认落点 `default_pos`、单实例互斥体等基础工具 | 业务代码里仍有直接 Win32 `unsafe` 块，下沉属下一档重构 |
+| `platform/mod.rs` | 65 | 时间 `now_ms`、显示器工作区 `work_area`、默认落点 `default_pos`、单实例互斥体等基础工具 | 业务代码里仍有直接 Win32 `unsafe` 块，下沉属下一档重构 |
 | `platform/menu.rs` | 55 | 右键菜单 `show_menu` 与菜单项 id（`M_*`） | `TrackPopupMenu` 前 `SetForegroundWindow`、后 `PostMessage(WM_NULL)`；返回选中 id（0=取消） |
+| `platform/autostart.rs` | 102 | 开机自启：读写 `HKCU\...\Run` 的 `WorkBuddyPet` 值（`is_enabled` / `set_enabled`） | 只写 HKCU（免管理员）；值带引号存当前 exe 路径；开关状态以注册表实际为准（`AppState::load` 同步） |
 | `platform/tray.rs` | 141 | 托盘图标：`add_tray` / `update_tray` / `toast_tray`（`NIF_INFO`）/ 从 `assets/emoji/*.png` 生成 HICON | 只吃姿势名等纯参数；`WM_TRAY = 0x8002` |
 
 ### 2.3 应用层 `src/app/`（App 定义在 `mod.rs`，子模块 `use super::*`）
@@ -91,7 +92,7 @@
 | `app/events.rs` | 60 | 养成事件入口（`apply_event` / `push_quest` / `check_usage_achievements` 已停用为空实现）+ **主动关怀** `maybe_proactive` | 养成三函数保留空实现，调用点无需改动；主动关怀仍生效 |
 | `app/fx.rs` | 35 | 头顶大表情 `burst` 与粒子 `spawn_particles` | 粒子受 `settings.particles` 开关控制；burst 最多 6 个 |
 | `app/interact.rs` | 265 | 点击吉祥物 `on_click_mascot`（分区 / 连击 / 庆祝）、`feed` / `poke` / `praise`、键盘 `on_key`、文本编辑 `commit_edit`、菜单命令 `on_command`、`bridge_cmd` | 菜单 id 到行为的唯一映射处；`bridge_cmd` 用 `CREATE_NO_WINDOW` 调同目录 bridge |
-| `app/pointer.rs` | 187 | 点击命中区分发 `on_click_point`（设置页开关/输入框/页面跳转）、窗口显隐 `toggle_visible`、位置存档 `save_pos`、天气测试线程 | 设置页新增开关要**同时**改 `render.rs` 的列表与这里的 `match`，缺一处点了没反应 |
+| `app/pointer.rs` | 204 | 点击命中区分发 `on_click_point`（设置页开关/输入框/页面跳转）、窗口显隐 `toggle_visible`、位置存档 `save_pos`、天气测试线程 | 设置页新增开关要**同时**改 `render.rs` 的列表与这里的 `match`，缺一处点了没反应 |
 | `app/game.rs` | 61 | 小游戏结算 `finish_game`（入口已移除，保留备用） | 无 UI 入口；`Page::Game` 已标 `dead_code` |
 | `app/tick.rs` | 356 | 主循环 `tick`：气泡/粒子/情绪到期、状态机推进、工作开始/完成、待机大动作、主动关怀、天气定时、自动存档 | 33ms 一帧；只做轻量活，重活（网络/解码）甩后台线程 |
 | `app/paint.rs` | 263 | `redraw`：按 `Page` 分派绘制、`present`（`UpdateLayeredWindow`）、`is_light`、`max_scroll` | 列表页固定浅色主题，宠物页跟随系统深浅色；重绘时重建 `hits` |
@@ -102,10 +103,10 @@
 
 | 文件 | 行数 | 唯一职责 | 关键约束 |
 |---|---:|---|---|
-| `src/render.rs` | 1320 | `Canvas`（32bpp DIB + 预乘 alpha 软光栅）、`Theme`、`Page` 枚举、宠物页/设置页/各列表页绘制、气泡覆盖层、输入框、天气特效 | **GDI 文字会清 alpha**：文字画完后在矩形内补 alpha 再统一预乘（`finish()`）；`Page::Achievements/Journal/Quests/Game` 已无入口 |
+| `src/render.rs` | 1324 | `Canvas`（32bpp DIB + 预乘 alpha 软光栅）、`Theme`、`Page` 枚举、宠物页/设置页/各列表页绘制、气泡覆盖层、输入框、天气特效 | **GDI 文字会清 alpha**：文字画完后在矩形内补 alpha 再统一预乘（`finish()`）；`Page::Achievements/Journal/Quests/Game` 已无入口 |
 | `src/core.rs` | 1289 | 状态机与规则：`compute_state`、`Signals`、`pick_dialogue`、时间/节日/分时工具、`Rng`、`compute_growth` 等 | 纯函数、不碰窗口与存储；已停用的养成/任务/小游戏函数保留备用，文件头 `#![allow(dead_code)]` |
 | `src/data.rs` | 1232 | 台词库、任务/成就/称号等静态大表 | 由 `tools/gen-data.mjs` 从上游导出，日常**直接改本文件**；任务/成就/小游戏数据已不再使用 |
-| `src/state.rs` | 258 | `AppState` 与 `Settings` 的 serde JSON 读写（`whale-state.json`）、默认值、`rel_time` | 读不到就用默认；`WORKBUDDY_PET_STATE` 可覆盖；旧字段（growth/quests/game）保留不读写 |
+| `src/state.rs` | 264 | `AppState` 与 `Settings` 的 serde JSON 读写（`whale-state.json`）、默认值、`rel_time` | 读不到就用默认；`WORKBUDDY_PET_STATE` 可覆盖；旧字段（growth/quests/game）保留不读写 |
 | `src/assets.rs` | 146 | 立绘解码/缩放/缓存（目标 360px）与后台预取；emoji 加载 | 首屏 6 张同步解码，其余 120ms 一张；未解好先给透明占位 |
 | `src/weather.rs` | 261 | Open-Meteo 客户端（WinHTTP，5s/10s 超时）：geocoding + forecast、`test_connection` | **城市留空 = 零联网**；失败一律静默；`REFRESH_MS = 10 分钟` |
 | `src/log.rs` | 42 | 日志：`logf`（受 `WORKBUDDY_PET_TRACE=1` 控制）、`logf_force` / `log_always`（强制） | 写 exe 同目录 `workbuddy-pet.log`；启动、panic、单实例退出走强制日志 |
@@ -205,8 +206,9 @@ redraw() → Canvas::clear → 按 Page 分派绘制（draw_pet / draw_settings 
 | **投喂 / 戳 / 夸夸 的台词与表情** | `app/interact.rs` `feed` / `poke` / `praise` | 对应菜单 id `M_FEED/M_POKE/M_PRAISE` |
 | **右键菜单项 / 顺序 / 文案** | `platform/menu.rs`（`M_*` 与 `AppendMenuW`）+ `app/interact.rs` `on_command` | 两边必须同步改；菜单 id 4/5/6 已弃用不复用 |
 | **托盘图标 / 提示文案 / 托盘通知** | `platform/tray.rs`（`update_tray` / `tray_label` / `toast_tray`） | `NIF_INFO` 通知；受系统 ToastEnabled 总开关约束 |
-| **设置页开关项 / 分组 / 布局** | `render.rs` `draw_settings`（`groups` 数组）+ `app/pointer.rs` 的 `match` | 两处都要改，缺一处开关点了没反应；`is_switch` 列表同步 |
-| **设置项默认值 / 新增字段** | `state.rs` `Settings`（`Default` 实现） | 旧存档缺字段由 serde 默认值兜底；改完在设置页加行时同步 `render.rs` |
+| **设置页开关项 / 分组 / 布局** | `render.rs` `draw_settings`（`groups` 数组：陪伴表现 / 系统 / 天气）+ `app/pointer.rs` 的 `match` | 两处都要改，缺一处开关点了没反应；`is_switch` 列表同步；新增分组后 `app/paint.rs` `max_scroll` 的内容底要重算 |
+| **开机自启** | `platform/autostart.rs`（`is_enabled` / `set_enabled`）+ `state.rs` `Settings.autostart` + `pointer.rs` 的 `autostart` 分支 | 写 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 值 `WorkBuddyPet`；`AppState::load` 时用注册表实际状态覆盖存档值 |
+| **设置项默认值 / 新增字段** | `state.rs` `Settings`（`Default` 实现） | **新字段必须加 `#[serde(default)]`**（`Settings` 没有容器级默认，缺字段会让整个存档反序列化失败退回默认）；改完在设置页加行时同步 `render.rs` |
 | **存档位置 / 存档字段** | `state.rs`（`state_path`、`AppState`） | `WORKBUDDY_PET_STATE` 可覆盖；写盘走 `touch()` 标记、`tick.rs` 定时保存 |
 | **城市输入框 / API Key 输入** | `render.rs` `draw_edit_box` + `interact.rs` `on_key` / `commit_edit` + `pointer.rs` | 点框外自动保存；`Editing::City / Key` |
 | **天气请求 / 城市解析 / 测试连接** | `weather.rs`（`fetch` / `current` / `test_connection`） | 留空 = 零联网；测试连接走后台线程 + `WM_TEST_DONE` |

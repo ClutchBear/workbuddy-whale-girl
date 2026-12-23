@@ -6,9 +6,11 @@
 
 #![allow(unused_imports)]
 
+pub(crate) mod autostart;
 mod menu;
 mod tray;
 
+pub(crate) use autostart::*;
 pub(crate) use menu::*;
 pub(crate) use tray::*;
 
