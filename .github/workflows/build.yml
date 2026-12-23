@@ -92,6 +92,7 @@ jobs:
           New-Item -ItemType Directory -Force dist | Out-Null
 
           Copy-Item "target\release\workbuddy-pet.exe" "dist\$env:BIN_NAME" -Force
+          Copy-Item "target\release\wb-pet-bridge.exe" "dist\wb-pet-bridge.exe" -Force
           Copy-Item -Recurse -Force assets dist\assets
           Copy-Item LICENSE, LICENSE-upstream, THIRD-PARTY-LICENSES.md dist\ -Force
           Copy-Item "$env:DIST_EXTRA\*" dist\ -Recurse -Force
@@ -111,6 +112,10 @@ jobs:
           $mb = (Get-Item $exe).Length / 1MB
           Write-Host ("exe size {0:N2} MB" -f $mb)
           if ($mb -lt 0.5 -or $mb -gt 10) { throw ("exe size looks wrong: {0:N2} MB" -f $mb) }
+
+          $bridge = "dist\wb-pet-bridge.exe"
+          if (-not (Test-Path $bridge)) { throw "missing $bridge" }
+          Write-Host ("bridge size {0:N0} B" -f (Get-Item $bridge).Length)
 
           $webp  = (Get-ChildItem dist\assets\*.webp).Count
           $emoji = (Get-ChildItem dist\assets\emoji\*.png).Count
@@ -171,6 +176,7 @@ jobs:
 
           $names = @($z.Entries | ForEach-Object { $_.FullName })
           if ($names -notcontains $env:BIN_NAME) { throw "zip root missing $env:BIN_NAME" }
+          if ($names -notcontains 'wb-pet-bridge.exe') { throw "zip root missing wb-pet-bridge.exe" }
           if ($names -notcontains 'LICENSE')     { throw "zip root missing LICENSE" }
           $webpInZip = @($names | Where-Object { $_ -like 'assets/*.webp' }).Count
           if ($webpInZip -lt 80) { throw "too few webp in zip: $webpInZip" }

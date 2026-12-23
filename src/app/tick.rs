@@ -8,6 +8,9 @@ pub(crate) fn tick(app: &mut App, now: i64) {
     let dt = 33.0f32 / 1000.0;
     app.fx_t += dt;
 
+    // Hook 事件（完成 / 失败 / 待确认）——每 250ms 扫一次事件目录
+    poll_events(app, now);
+
     for p in app.particles.iter_mut() {
         p.x += p.vx;
         p.y += p.vy;

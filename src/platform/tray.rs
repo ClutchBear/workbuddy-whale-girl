@@ -115,3 +115,27 @@ pub(crate) fn remove_tray(hwnd: HWND) {
         let _ = Shell_NotifyIconW(NIM_DELETE, &data);
     }
 }
+
+/// 弹托盘气泡（NIF_INFO），同时更新图标与提示文字。
+/// `flags` 用 `NIIF_INFO` / `NIIF_WARNING` / `NIIF_ERROR` 的 `.0`。
+/// 调用方负责按开关（WORKBUDDY_PET_TOAST=0）决定是否调用。
+pub(crate) fn toast_tray(hwnd: HWND, pose: &str, tip: &str, title: &str, text: &str, flags: u32) {
+    unsafe {
+        let mut data: NOTIFYICONDATAW = std::mem::zeroed();
+        data.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
+        data.hWnd = hwnd;
+        data.uID = 1;
+        data.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_INFO;
+        data.uCallbackMessage = WM_TRAY;
+        data.hIcon = make_icon(pose);
+        let tips: Vec<u16> = tip.encode_utf16().take(127).chain(std::iter::once(0)).collect();
+        data.szTip[..tips.len()].copy_from_slice(&tips);
+        let t: Vec<u16> = title.encode_utf16().take(63).chain(std::iter::once(0)).collect();
+        data.szInfoTitle[..t.len()].copy_from_slice(&t);
+        let b: Vec<u16> = text.encode_utf16().take(255).chain(std::iter::once(0)).collect();
+        data.szInfo[..b.len()].copy_from_slice(&b);
+        data.dwInfoFlags = NOTIFY_ICON_INFOTIP_FLAGS(flags);
+        data.Anonymous.uTimeout = 5000;
+        let _ = Shell_NotifyIconW(NIM_MODIFY, &data);
+    }
+}

@@ -163,6 +163,10 @@ pub(crate) fn run() {
             timer_count: 0,
             visible: true,
             last_day: core::day_key(now),
+            evt_last_scan: 0,
+            evt_seen: Vec::new(),
+            evt_last_fire: 0,
+            evt_session_at: Vec::new(),
         };
 
         let (x, y) = match (app.st.float_x, app.st.float_y) {

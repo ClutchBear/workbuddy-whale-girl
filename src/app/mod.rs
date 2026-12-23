@@ -26,6 +26,7 @@ mod events;
 mod fx;
 mod game;
 mod interact;
+mod notify;
 mod paint;
 mod physics;
 mod pointer;
@@ -39,6 +40,7 @@ pub(crate) use events::*;
 pub(crate) use fx::*;
 pub(crate) use game::*;
 pub(crate) use interact::*;
+pub(crate) use notify::*;
 pub(crate) use paint::*;
 pub(crate) use physics::*;
 pub(crate) use pointer::*;
@@ -184,6 +186,12 @@ pub(crate) struct App {
     timer_count: u64,
     visible: bool,
     last_day: String,
+
+    // Hook 通知事件消费（notify.rs）：目录扫描时刻 / 已处理文件名 / 上次弹出时刻 / 同会话节流
+    evt_last_scan: i64,
+    evt_seen: Vec<String>,
+    evt_last_fire: i64,
+    evt_session_at: Vec<(String, i64)>,
 }
 
 pub(crate) static APP: OnceLock<Mutex<App>> = OnceLock::new();
