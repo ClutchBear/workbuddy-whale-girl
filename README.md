@@ -102,6 +102,7 @@ cd workbuddy-whale-musume
 | `WORKBUDDY_PET_NOTIFY` | 开 | 设为 `0` 关闭 Hook 事件气泡与立绘切换（事件仍会被消费归档），见[第五节](#五agent-通知) |
 | `WORKBUDDY_PET_TOAST` | 开 | 设为 `0` 关闭系统托盘通知（保留宠物气泡） |
 | `WORKBUDDY_PET_EVENTS` | `%LOCALAPPDATA%\wb-pet\events` | 事件目录（bridge 写、桌宠读；调试 / 隔离自测用） |
+| `WORKBUDDY_SETTINGS` | `%USERPROFILE%\.workbuddy\settings.json` | bridge 读写的 Hook 配置路径（隔离自测用，避免动真实配置） |
 
 ---
 
@@ -251,6 +252,7 @@ cd dist
 - 桌宠日志：exe 同目录 `workbuddy-pet.log` 的 `events:` 行，`age_ms` 为事件写入到处理的耗时
 - 排查「点了允许但没气泡」：先看 `wb-pet-bridge.log` 有无 `event=PermissionRequest` 行；没有就是宿主没调用该 hook（例如「AI 安全防护」的内容拦截弹窗不触发 `PermissionRequest`）
 - 排查「有气泡但没有系统通知」：Windows 设置 → 系统 → 通知 里确认**「通知」总开关**和 **`wb-pet.exe`** 两项都开着（注册表 `HKCU\Software\Microsoft\Windows\CurrentVersion\PushNotifications\ToastEnabled` 为 `1`）；总开关关闭时通知只被系统丢弃，宠物侧日志不会有任何报错。前台为全屏应用时系统也可能只把通知收进通知中心而不弹横幅
+- 离线自测（不需要 WorkBuddy 宿主）：`python tools\selftest_bridge.py`——在 `%LOCALAPPDATA%\wb-pet\selftest\` 隔离跑三项：喂 JSON 验事件字段/隐私/原子写/ACL、畸形输入仍落最小事件且退出码 0、隔离副本上装卸 hook 的条数对比；不读写真实 `settings.json` 与事件目录，跑完自动清理
 
 ### 5. 隐私边界
 
