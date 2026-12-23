@@ -18,7 +18,7 @@ WorkBuddy 鲸鱼娘桌宠 · Windows 版
   wb-pet.exe              主程序
   wb-pet-bridge.exe       Hook 通知桥（可选，见下方「Agent 通知」）
   assets\                 立绘 92 张（.webp）+ emoji 236 张（emoji\*.png）
-  whale-state.json        成长数值存档（首次运行自动生成）
+  whale-state.json        设置与状态存档（首次运行自动生成）
   workbuddy-pet.log       日志（每次启动重写，排查问题用）
   LICENSE                 本项目 MIT 许可
   LICENSE-upstream        上游 dsh-whale-musume 的 MIT 许可原文

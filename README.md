@@ -40,6 +40,8 @@ WorkBuddy 桌宠「小鲸鱼娘」的 **非官方 Rust 原生移植版**，逐�
 
 ## 一、功能总览
 
+> **已精简**：原版的成长与养成（今日任务 / 周签到 / 成就墙 / 成长日记 / 羁绊数值）与小游戏入口已从设置页和右键菜单移除，后台也不再累计；相关代码保留备用。
+
 ### 1. 桌宠本体
 | 能力 | 说明 |
 |---|---|
@@ -52,27 +54,22 @@ WorkBuddy 桌宠「小鲸鱼娘」的 **非官方 Rust 原生移植版**，逐�
 | 互动 | 摸头 / 拍肚 / 戳尾巴 / 点击弹跳 / 三连旋转；投喂🍰、夸夸✨、戳💢等有对应头顶表情与台词气泡 |
 | 气泡 | pop 220ms 弹出、整体平滑淡出（无空心字伪影）、光标闪烁 |
 
-### 2. 成长与养成（设置页进入）
-- **今日任务 · 周签到**：每日任务领取、周一至周日签到、称号展示
-- **成就墙**：成就全集，解锁进度 `x/N`
-- **成长日记**：最近 12 条事件流水（摸头 / 升级 / 领奖……）
-- 数值：羁绊等级 / 好感 / 心情 / 饱食度
-
-### 3. 天气系统
+### 2. 天气系统
 - 城市配置（设置页 → 城市，留空 = 零联网）
 - 数据源：[Open-Meteo](https://open-meteo.com) 免费接口（geocoding + forecast，无需 API Key，选填）
 - 特效：雨 / 雪 / 雷电 / 伞 / 高温热浪 / 晴暖光晕 / 阴云 / 寒潮，配套天气立绘
 - 每 10 分钟后台刷新；**测试连接**按钮异步检测（约 1 秒内回显结果）
 
-### 4. 界面
-- 右键菜单：工作台 / 打工 / 换装 / 投喂 / 设置 / 成长与养成 / 退出
-- 设置、成就、日记、任务四页固定**浅色白底主题**（与系统右键菜单风格一致，不透明）
+### 3. 界面
+- 右键菜单（宠物窗口右键与托盘图标右键共用）：投喂小点心 / 戳一下 / 夸夸她 / 设置 / 集成状态 / 测试通知 / 安装 Hook / 卸载 Hook / 回到原位 / 隐藏·显示 / 退出
+- 设置页固定**浅色白底主题**（与系统右键菜单风格一致，不透明）；仅「陪伴表现」「天气」两组
 - 城市输入弹窗：淡蓝输入框 + 27% 轻遮罩，点框外自动保存
 - 列表页标题栏 sticky 置顶，滚动内容从其下方穿过；「返回」回上一级
 - exe 内嵌 idle-cute 立绘图标（`tools/pet.ico`，五档尺寸）
 
-### 5. Agent 通知（可选）
+### 4. Agent 通知（可选）
 - 配合 `wb-pet-bridge.exe` 监听 WorkBuddy Hook：任务**完成 / 失败 / 中断 / 待确认**时弹气泡 + 切对应立绘 + 系统托盘通知（实测事件写入到气泡 96~245ms）
+- **静默挂起看门狗**：每次工具调用（`PreToolUse`）刷新心跳；仍在工作且 5 分钟无心跳时弹一次「好像卡住了，要不要看一眼？⏳」+ 托盘提示
 - 不装 bridge 时宠物照旧运行（原有 DB 轮询仍在，只是没有事件级实时提醒）
 - 安装 / 卸载 / 静音开关与隐私边界见 [第五节 · Agent 通知](#五agent-通知)
 
@@ -96,7 +93,7 @@ cd workbuddy-whale-musume
 | 变量 | 默认 | 说明 |
 |---|---|---|
 | `WORKBUDDY_DB` | `%USERPROFILE%\.workbuddy\workbuddy.db` | WorkBuddy 会话库路径；不存在也能跑（显示为空闲） |
-| `WORKBUDDY_PET_STATE` | exe 同目录 `whale-state.json` | 成长数值存档位置 |
+| `WORKBUDDY_PET_STATE` | exe 同目录 `whale-state.json` | 设置与运行状态存档位置 |
 | `WORKBUDDY_PET_THEME` | 跟随系统深浅色 | 宠物页主题：`light` / `dark` |
 | `WORKBUDDY_PET_TRACE` | 关 | 设为 `1` 打开详细日志（排查问题用） |
 | `WORKBUDDY_PET_NOTIFY` | 开 | 设为 `0` 关闭 Hook 事件气泡与立绘切换（事件仍会被消费归档），见[第五节](#五agent-通知) |
@@ -149,8 +146,8 @@ cargo build --release
 > `build.rs` 只负责把 `app.res` 路径传给链接器，**不会**替你编译 `.rc` —— 漏了第 2 步图标不会更新。
 > 万一 `app.res` 被删，构建会给出 cargo 警告并降级为「无图标的 exe」，不会直接失败。
 
-### 4. 重新生成任务/成就数据（可选）
-`src/data.rs` 由 `tools/gen-data.mjs`（Node）从原版数据生成；日常改动直接编辑 `src/data.rs` 即可，不跑 Node。
+### 4. 重新生成静态数据（可选）
+`src/data.rs` 由 `tools/gen-data.mjs`（Node）从原版数据生成；日常改动直接编辑 `src/data.rs` 即可，不跑 Node。其中任务 / 成就 / 小游戏相关数据在入口移除后已不再使用。
 
 ### 5. 自动构建与发布（GitHub Actions）
 `.github/workflows/build.yml` 会在推送到 `main` 或手动触发时编译打包，并上传为 artifact。推一个 `v*` 标签（如 `v0.3.0`）则会额外把 zip 挂到 Release 上：
@@ -317,11 +314,11 @@ src/
 │   ├── sample.rs   #   WorkBuddy 会话库只读采样
 │   ├── notify.rs   #   Hook 事件轮询 → 气泡 / 立绘 / 托盘通知（节流、归档）
 │   ├── speech.rs   #   气泡打字机 / 台词挑选 / 姿势与情绪
-│   ├── events.rs   #   事件 → 成长值 / 任务 / 成就 / 主动行为
+│   ├── events.rs   #   养成事件入口（已停用为空实现）/ 主动关怀
 │   ├── fx.rs       #   粒子与头顶大表情
 │   ├── interact.rs #   点击吉祥物 / 菜单命令 / 键盘与文本编辑
 │   ├── pointer.rs  #   拖动 / 甩动惯性 / 点击分发 / 窗口显隐
-│   ├── game.rs     #   小游戏
+│   ├── game.rs     #   小游戏（入口已移除，保留备用）
 │   ├── tick.rs     #   主循环（状态机推进与各项定时）
 │   ├── paint.rs    #   重绘 / 贴屏（UpdateLayeredWindow）/ 列表页滚动上限
 │   ├── physics.rs  #   速度采样 / 缓动 / 松手回弹
@@ -329,10 +326,10 @@ src/
 ├── render.rs       # Canvas（预乘 alpha 软光栅）/ 主题 / 各页面绘制 / 天气特效
 ├── core.rs         # 动画状态机（姿态 / 情绪 / 气泡 / 换装时序）
 ├── assets.rs       # 立绘 / emoji 资源加载
-├── state.rs        # 成长数值存档（serde JSON）
-├── data.rs         # 任务 / 成就 / 称号静态数据
+├── state.rs        #   设置与运行状态存档（serde JSON）
+├── data.rs         #   台词 / 任务 / 成就等静态数据（任务与成就已停用）
 ├── weather.rs      # Open-Meteo 客户端（WinHTTP，5s/10s 超时，后台线程）
-tools/              # 图标资源、自测脚本、数据生成
+tools/              # 图标资源、自测脚本（selftest_pet.py / selftest_bridge.py）、数据生成
 examples/           # gen_icon.rs（ico 生成）、alpha_check.rs（alpha 通道验证）
 ```
 
@@ -340,7 +337,7 @@ examples/           # gen_icon.rs（ico 生成）、alpha_check.rs（alpha 通�
 `App` 定义处的**后代模块**——按 Rust 的可见性规则天然能访问它的私有字段，
 所以 `App` 的 71 个字段不必逐个 `pub`，字段访问路径保持扁平（`app.pose` 而非
 `app.anim.pose`）。收益是：改气泡动画时，`speech.rs` / `paint.rs` 里的函数
-不再和拖拽惯性、成就计算挤在同一个 2531 行文件里。
+不再和拖拽惯性、主动关怀挤在同一个 2531 行文件里。
 
 ## 八、许可与致谢
 
