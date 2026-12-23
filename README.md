@@ -298,6 +298,8 @@ Windows 图标缓存，换个目录看或重启资源管理器即可。
 
 ## 七、代码结构
 
+> 每个文件的职责、想改 X 该动哪个文件、改代码铁律见 [ARCHITECTURE.md](ARCHITECTURE.md)。
+
 ```
 src/
 ├── main.rs         # 只做装配：crate 属性 + mod 声明 + fn main()
@@ -335,7 +337,7 @@ examples/           # gen_icon.rs（ico 生成）、alpha_check.rs（alpha 通�
 
 分层约定：`platform/` 只依赖 Win32，不依赖应用状态；`app/` 的各子模块都是
 `App` 定义处的**后代模块**——按 Rust 的可见性规则天然能访问它的私有字段，
-所以 `App` 的 71 个字段不必逐个 `pub`，字段访问路径保持扁平（`app.pose` 而非
+所以 `App` 的 70+ 个字段不必逐个 `pub`，字段访问路径保持扁平（`app.pose` 而非
 `app.anim.pose`）。收益是：改气泡动画时，`speech.rs` / `paint.rs` 里的函数
 不再和拖拽惯性、主动关怀挤在同一个 2531 行文件里。
 
