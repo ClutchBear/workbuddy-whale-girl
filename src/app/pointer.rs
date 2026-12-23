@@ -133,7 +133,6 @@ pub(crate) fn on_click_point(app: &mut App, x: i32, y: i32, now: i64) {
             }
             "bubble" => app.st.settings.bubble = !app.st.settings.bubble,
             "particles" => app.st.settings.particles = !app.st.settings.particles,
-            "game" => app.st.settings.game = !app.st.settings.game,
             "keywords" => app.st.settings.keywords = !app.st.settings.keywords,
             "slack" => app.st.settings.slack = !app.st.settings.slack,
             "night" => app.st.settings.night = !app.st.settings.night,
@@ -179,29 +178,6 @@ pub(crate) fn on_click_point(app: &mut App, x: i32, y: i32, now: i64) {
                         let _ = PostMessageW(Some(HWND(hwnd_val as *mut _)), WM_TEST_DONE, WPARAM(0), LPARAM(0));
                     }
                 });
-            }
-            "page_quests" => app.page = Page::Quests,
-            "page_achv" => app.page = Page::Achievements,
-            "page_journal" => app.page = Page::Journal,
-            "reset_pos" => {
-                app.st.float_x = None;
-                app.st.float_y = None;
-                let (px, py) = default_pos(app.canvas.w, app.canvas.h);
-                unsafe {
-                    let _ = SetWindowPos(app.hwnd, Some(HWND_TOPMOST), px, py, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
-                }
-                set_bubble(app, "回到原位啦～", now);
-            }
-            "reset_growth" => {
-                app.st.growth = core::Growth::default();
-                app.st.growth.companion_since = now;
-                app.st.journal.clear();
-                app.st.pats = 0;
-                app.st.badge.clear();
-                app.st.quests = None;
-                app.st.week = None;
-                say(app, "interact", "reset", now);
-                app.st.journal_add("reset", "养成数据已重置", now);
             }
             _ => {}
         }

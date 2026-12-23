@@ -155,12 +155,7 @@ pub(crate) fn tick(app: &mut App, now: i64) {
         }
     }
 
-    /* ---- 定时任务 ---- */
-    if now > app.next_tick_at {
-        let out = core::compute_growth(&app.st.growth, Event::Tick, now, app.st.pats, 1.0);
-        app.st.growth = out.growth;
-        app.next_tick_at = now + 60_000;
-    }
+    /* ---- 定时任务：日常与养成功能已取消，不再推进羁绊/心情 ---- */
 
     if now > app.next_action_at {
         // 原版大动作：随机 35-60s 一次，每张停留 4.2-5.8s（showMood 临时姿势）

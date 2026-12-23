@@ -57,6 +57,7 @@ impl Theme {
 /* ============================ 通用结构 ============================ */
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[allow(dead_code)] // 成就墙/日记/任务/小游戏入口已从设置页移除，页面代码保留备用
 pub enum Page {
     Pet,
     Settings,
@@ -846,13 +847,12 @@ pub fn draw_settings(cv: &mut Canvas, st: &AppState, th: Theme, scroll: i32, foc
     let mut y = top;
     let row_h = m(30);
 
-    // 分组：陪伴表现 / 天气 / 日常与养成（入口）
-    let groups: [(&str, &[(&str, &str, bool)]); 3] = [
+    // 分组：陪伴表现 / 天气（小游戏与「日常与养成」入口已移除）
+    let groups: [(&str, &[(&str, &str, bool)]); 2] = [
         ("陪伴表现", &[
             ("pet", "看板娘", st.settings.pet),
             ("bubble", "台词气泡", st.settings.bubble),
             ("particles", "粒子效果", st.settings.particles),
-            ("game", "小游戏", st.settings.game),
             ("keywords", "关键词感知（读聊天内容）", st.settings.keywords),
             ("slack", "摸鱼提醒", st.settings.slack),
             ("night", "深夜模式（23:00–5:59 不打扰）", st.settings.night),
@@ -867,13 +867,6 @@ pub fn draw_settings(cv: &mut Canvas, st: &AppState, th: Theme, scroll: i32, foc
             ("weather_key", &format!("API Key：{} ▸点击输入", if st.settings.weather_key.is_empty() { "（未设置）".to_string() } else { "已填写".to_string() }), false),
             ("weather_test", "测 试 连 接", false),
         ]),
-        ("日常与养成", &[
-            ("page_quests", "今日任务 / 周签到 / 称号", false),
-            ("page_achv", "成就墙", false),
-            ("page_journal", "成长日记", false),
-            ("reset_pos", "重置悬浮位置", false),
-            ("reset_growth", "重置养成数据", false),
-        ]),
     ];
 
     let mut idx = 0i32;
@@ -887,7 +880,7 @@ pub fn draw_settings(cv: &mut Canvas, st: &AppState, th: Theme, scroll: i32, foc
                 continue;
             }
             let is_switch = matches!(*id,
-                "pet" | "bubble" | "particles" | "game" | "keywords" | "slack" | "night"
+                "pet" | "bubble" | "particles" | "keywords" | "slack" | "night"
                 | "weather_fx" | "tool_pose" | "drag_physics" | "proactive" | "a11y");
             if *id == "weather_test" {
                 // 按钮样式：强调色底 + 白字居中，一眼看出可点

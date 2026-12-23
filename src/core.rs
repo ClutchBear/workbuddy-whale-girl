@@ -4,6 +4,9 @@
 //! 输入（上一状态 + 信号 + 时间）→ 输出（新状态），不碰存储、不碰窗口。
 //! 台词与静态表在 `data.rs`（由 tools/gen-data.mjs 从上游原样导出）。
 
+// 日常与养成（羁绊/任务/成就）与小游戏入口已取消，相关核心函数保留备用
+#![allow(dead_code)]
+
 use serde::{Deserialize, Serialize};
 
 use crate::data::*;

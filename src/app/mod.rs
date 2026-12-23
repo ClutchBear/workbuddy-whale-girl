@@ -158,7 +158,6 @@ pub(crate) struct App {
     proactive_last: i64,
     next_chat_at: i64,
     next_action_at: i64,
-    next_tick_at: i64,
     next_weather_at: i64,
     /// 定时刷新已在后台线程跑（防重复 spawn）
     weather_busy: bool,

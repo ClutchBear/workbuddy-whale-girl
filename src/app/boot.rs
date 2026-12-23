@@ -139,7 +139,6 @@ pub(crate) fn run() {
             proactive_last: 0,
             next_chat_at: now + 60_000,
             next_action_at: now + 35_000, // 原版大动作间隔 35-60s
-            next_tick_at: now + 60_000,
             next_weather_at: now,
             weather_busy: false,
             next_save_at: now + 30_000,
@@ -212,19 +211,7 @@ pub(crate) fn run() {
 
 pub(crate) fn on_startup(app: &mut App, now: i64) {
     let today = core::day_key(now);
-    // 每日签到
-    if app.st.growth.last_signin != today {
-        apply_event(app, Event::Signin, now, None);
-        push_quest(app, "signin", 1, now);
-        let r = core::compute_week_signin(app.st.week.as_ref(), &today, now);
-        if r.milestone.is_some() {
-            apply_event(app, Event::Weekly, now, None);
-            app.st.journal_add("weekly", &format!("本周签到达成 {} 格", r.week.days.len()), now);
-        }
-        app.st.week = Some(r.week);
-        say(app, "daily", "signin", now);
-    }
-    app.st.quests = Some(core::refresh_quests(app.st.quests.as_ref(), now, &mut app.rng));
+    // 每日签到 / 周签到 / 任务刷新：日常与养成功能已取消，不再执行
 
     // 节日换装
     let fest = core::festival_key(now);
