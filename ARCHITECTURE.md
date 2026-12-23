@@ -85,8 +85,8 @@
 |---|---:|---|---|
 | `app/mod.rs` | 207 | `App` 结构体（约 76 个字段，保持扁平）、消息常量、`APP: OnceLock<Mutex<App>>`、重入守卫 `WND_PROC_IN` | 子模块是 `App` 定义处的后代模块，天然能访问私有字段，**不要给字段逐个加 `pub`** |
 | `app/boot.rs` | 237 | `run()`：panic 钩子 → 单实例互斥体 → DPI 感知 → 资源/窗口/托盘 → 采样线程 + 33ms 定时器 → 消息循环；`on_startup` 开场问候与节日换装 | 互斥体句柄刻意不关闭（进程活着 = 持锁）；`WS_EX_LAYERED \| WS_EX_TOPMOST \| WS_EX_TOOLWINDOW`，**不加 `WS_EX_NOACTIVATE`** |
-| `app/sample.rs` | 83 | 只读采样 `%USERPROFILE%\.workbuddy\workbuddy.db` 的 `sessions` 表 → `Status`（`working_active` / `stale` 等） | `SQLITE_OPEN_READ_ONLY`，连不上降级 `immutable=1`；**绝不写库**；`WORKBUDDY_DB` 可覆盖 |
-| `app/notify.rs` | 350 | Hook 事件消费：每 250ms 扫事件目录 → 节流 → 气泡/立绘/托盘；静默挂起看门狗；菜单「集成状态/测试通知/安装 Hook/卸载 Hook」的后端 | 只读事件文件的枚举与 ID；`processed/` 保留 50 条；看门狗每轮最多一次；`WORKBUDDY_PET_NOTIFY/TOAST/STALL_MS` 可调 |
+| `app/sample.rs` | 81 | 只读采样 `%USERPROFILE%\.workbuddy\workbuddy.db` 的 `sessions` 表 → `Status`（`working_active` / `stale` 等）；`open_db_ro()` 供 notify 复用 | `SQLITE_OPEN_READ_ONLY`，连不上降级 `immutable=1`；**绝不写库**；`WORKBUDDY_DB` 可覆盖 |
+| `app/notify.rs` | 404 | Hook 事件消费：每 250ms 扫事件目录 → 节流 → 气泡/立绘/托盘；静默挂起看门狗；菜单「集成状态/测试通知/安装 Hook/卸载 Hook」的后端 | 只读事件文件的枚举与 ID；`processed/` 保留 50 条；看门狗每轮最多一次；托盘通知标题「鲸鱼娘 · <文案>」+ 正文会话标题（`lookup_session`）；每日任务会话跳过；`WORKBUDDY_PET_NOTIFY/TOAST/STALL_MS` 可调 |
 | `app/speech.rs` | 78 | 台词挑选、打字机气泡（`type_delay` / `start_typing`）、姿势与情绪切换（`set_pose` / `set_mood`）、换装动画状态 `Swap` | `set_bubble` 立即整句显示，`start_typing` 才逐字；换装两段 140ms + 480ms |
 | `app/events.rs` | 60 | 养成事件入口（`apply_event` / `push_quest` / `check_usage_achievements` 已停用为空实现）+ **主动关怀** `maybe_proactive` | 养成三函数保留空实现，调用点无需改动；主动关怀仍生效 |
 | `app/fx.rs` | 35 | 头顶大表情 `burst` 与粒子 `spawn_particles` | 粒子受 `settings.particles` 开关控制；burst 最多 6 个 |
@@ -220,6 +220,7 @@ redraw() → Canvas::clear → 按 Page 分派绘制（draw_pet / draw_settings 
 | **隐藏/显示或命令导致卡死** | `wndproc.rs` 重入守卫 + `show_menu_and_dispatch` | 同线程二次 `lock()` 自死锁，见 §3.2 |
 | **Hook 事件 → 表现映射** | `bin/bridge.rs` `classify` + `app/notify.rs` `handle_event` | 两边 kind 取值要对齐：`completed/interrupted/failed/awaiting_approval/activity` |
 | **事件节流参数（2s/10s/30s）** | `app/notify.rs` `handle_event` | 审批/失败不受完成冷却限制；同会话 30s 合并 |
+| **托盘通知标题 / 正文（会话名）** | `app/notify.rs` `handle_event` + `lookup_session` | 标题「鲸鱼娘 · <line>」；正文按 `session_id` 前缀查 DB `sessions` 标题；每日任务（`is_background_automation=1` 或 cwd 末级 `每日任务`）跳过 |
 | **静默挂起看门狗 / 阈值** | `app/notify.rs` `check_stalled` / `stall_ms` | 文案只能写「可能卡住」，不能写「失败」；`WORKBUDDY_PET_STALL_MS` 调试用 |
 | **PreToolUse 心跳节流（30s）** | `bin/bridge.rs` `activity_throttled` / `clear_activity_stamp` | 戳文件 `%LOCALAPPDATA%\wb-pet\.activity-stamp`；明确事件落盘后清戳复位 |
 | **事件文件格式 / 隐私字段 / 截断长度** | `bin/bridge.rs` `write_event`（`session_id` 16 / `cwd_name` 40 / `tool` 32） | 不落任何正文；改完跑 `tools/selftest_bridge.py` |

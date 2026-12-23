@@ -7,6 +7,8 @@
 //!   审批/失败不受完成冷却限制；
 //! - 心跳与看门狗（§6.4）：`kind=activity` 只记时刻不弹气泡；仍在 working
 //!   且距上次心跳超过阈值（默认 5 分钟）⇒ 弹一次「好像卡住了」，每轮最多一次；
+//! - 托盘通知标题「鲸鱼娘 · <line>」，正文为会话标题（DB sessions.title，按
+//!   session_id 前缀查）；每日任务会话（后台自动化 / cwd 末级为「每日任务」）不通知；
 //! - 只读事件文件里的枚举与 ID，不碰任何正文（隐私红线）。
 
 #![allow(unused_imports)]
@@ -91,6 +93,42 @@ fn trim_processed(dir: &std::path::Path) {
     }
 }
 
+/// 按 session_id 前缀查 DB：返回（会话标题, 是否每日任务会话）。
+/// 每日任务 = 后台自动化会话（is_background_automation=1）或 cwd 末级目录为「每日任务」，
+/// 这类会话完成/失败都不打扰。
+fn lookup_session(session: &str, cwd_name: &str) -> (Option<String>, bool) {
+    let mut title = None;
+    let mut daily = cwd_name == "每日任务";
+    if session.is_empty() {
+        return (title, daily);
+    }
+    let Some(con) = open_db_ro() else {
+        return (title, daily);
+    };
+    if let Ok(mut q) = con.prepare(
+        "SELECT COALESCE(NULLIF(custom_title,''), NULLIF(title,''), ''), COALESCE(cwd,''), \
+         COALESCE(is_background_automation,0) FROM sessions \
+         WHERE substr(id,1,length(?1)) = ?1 LIMIT 1",
+    ) {
+        if let Ok(mut rows) = q.query([session]) {
+            if let Ok(Some(r)) = rows.next() {
+                let t: String = r.get(0).unwrap_or_default();
+                let cwd: String = r.get(1).unwrap_or_default();
+                let bg: i64 = r.get(2).unwrap_or(0);
+                let t = t.trim();
+                if !t.is_empty() {
+                    title = Some(t.to_string());
+                }
+                let leaf = cwd.trim_end_matches(['\\', '/']).rsplit(['\\', '/']).next().unwrap_or("");
+                if bg != 0 || leaf == "每日任务" {
+                    daily = true;
+                }
+            }
+        }
+    }
+    (title, daily)
+}
+
 /// 单条事件 → 姿势 / 气泡 / 托盘。
 fn handle_event(app: &mut App, txt: &str, now: i64) {
     let v: serde_json::Value = match serde_json::from_str(txt) {
@@ -134,6 +172,12 @@ fn handle_event(app: &mut App, txt: &str, now: i64) {
     if matches!(kind, "completed" | "failed" | "interrupted") {
         app.evt_stall_warned = false;
     }
+    // 每日任务（后台自动化会话）不打扰：不弹气泡、不发系统通知
+    let (sess_title, is_daily) = lookup_session(&session, cwd);
+    if is_daily {
+        logf(&format!("events: kind={} 每日任务会话，跳过通知", kind));
+        return;
+    }
     if !notify_on() {
         return;
     }
@@ -164,10 +208,20 @@ fn handle_event(app: &mut App, txt: &str, now: i64) {
     }
 
     // 表现：气泡 + 临时情绪立绘 + 托盘气泡
+    // 托盘通知参照 WorkBuddy 的样式：标题「鲸鱼娘 · 任务完成啦 ✅」，下一行是会话名
     set_bubble(app, line, now);
     set_mood(app, pose, now + 3_000, true);
+    let toast_title = format!("鲸鱼娘 · {}", line);
+    let toast_body = sess_title.unwrap_or_else(|| {
+        if cwd.is_empty() {
+            "测试通知".to_string()
+        } else {
+            cwd.to_string()
+        }
+    });
+    logf(&format!("events: toast title={} body={}", toast_title, toast_body));
     if toast_on() {
-        toast_tray(app.hwnd, pose, tray_title, tray_title, line, flags);
+        toast_tray(app.hwnd, pose, tray_title, &toast_title, &toast_body, flags);
     }
     app.st.touch();
 }

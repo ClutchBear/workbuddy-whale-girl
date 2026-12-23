@@ -24,24 +24,22 @@ pub(crate) fn db_path() -> std::path::PathBuf {
     std::path::PathBuf::from(base).join(".workbuddy").join("workbuddy.db")
 }
 
+/// 只读打开 DB：WAL 模式下先试 mode=ro，失败再退到 immutable（尽量不干扰宿主进程）
+pub(crate) fn open_db_ro() -> Option<rusqlite::Connection> {
+    let p = db_path();
+    let s = p.to_string_lossy().replace('\\', "/");
+    let flags = rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI;
+    rusqlite::Connection::open_with_flags(format!("file:{}?mode=ro", s), flags)
+        .or_else(|_| rusqlite::Connection::open_with_flags(format!("file:{}?immutable=1", s), flags))
+        .ok()
+}
+
 pub(crate) fn sample() -> Status {
     let now = now_ms();
     let mut st = Status { sampled_at: now, db_ok: false, ..Default::default() };
-    let p = db_path();
-    let s = p.to_string_lossy().replace('\\', "/");
     // 只读打开；WAL 模式下再退到 immutable，尽量不干扰宿主进程
-    let con = match rusqlite::Connection::open_with_flags(
-        format!("file:{}?mode=ro", s),
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI,
-    ) {
-        Ok(c) => c,
-        Err(_) => match rusqlite::Connection::open_with_flags(
-            format!("file:{}?immutable=1", s),
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI,
-        ) {
-            Ok(c) => c,
-            Err(_) => return st,
-        },
+    let Some(con) = open_db_ro() else {
+        return st;
     };
     st.db_ok = true;
     if let Ok(mut q) = con.prepare(
