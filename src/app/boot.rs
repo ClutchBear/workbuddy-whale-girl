@@ -173,6 +173,9 @@ pub(crate) fn run() {
             evt_perm_scan: 0,
             evt_perm_since: 0,
             evt_perm_last_fire: 0,
+            evt_perm_toast_at: 0,
+            evt_perm_sess: String::new(),
+            evt_perm_body: String::new(),
         };
 
         let (x, y) = match (app.st.float_x, app.st.float_y) {

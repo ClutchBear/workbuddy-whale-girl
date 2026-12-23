@@ -244,7 +244,7 @@ cd dist
 - **每日任务不通知**：会话属于后台自动化（`is_background_automation=1`）或 `cwd` 末级目录为 `每日任务` 时，完成 / 失败 / 中断都不弹气泡与托盘通知（Hook 路径日志记「每日任务会话，跳过通知」），也不占用节流额度；DB 状态机路径（`tick.rs` 的 working→idle 完成分支）同样跳过气泡/粒子/心情/台词（日志记「每日任务完成，跳过提示」）。
 - **测试通知不受节流**：右键「测试通知」与 `wb-pet-bridge --test-notify` 写的事件带 `"test": true`，连点每次都弹，也不占节流额度。
 - **静默挂起看门狗**：断网或模型无响应时 WorkBuddy 不会发出任何 Hook 事件（`StopFailure` 仅在宿主明确报错时触发）。`PreToolUse` 心跳在每次工具调用时刷新计时；桌宠在 DB 仍为 `working` 且距上次心跳超过 5 分钟（`WORKBUDDY_PET_STALL_MS` 可调）时，弹一次「好像卡住了，要不要看一眼？⏳」+ `waiting` 立绘 + 托盘提示（`NIIF_WARNING`），**每轮最多一次**（收到 `Stop`/`StopFailure` 或本轮结束复位）。只提示「可能卡住」，不断定为失败——模型长思考或长工具调用也会静默。
-- **待审批兜底（尾随 WorkBuddy 日志）**：WorkBuddy 桌面版的「允许执行 Bash?」（AI 安全防护确认卡片）只让会话状态机进入 `waiting_for_permission`，**不会触发任何 Hook**（2026-12-24 实测）。桌宠每 300ms 尾随 `%USERPROFILE%\.workbuddy\logs` 最新两个日期目录里的 `*.log`：看到 `SessionRunStateMachine ... event=WAITING_FOR_PERMISSION` 就弹「需要你确认一下 ⚠️」气泡 + `waiting` 立绘 + 托盘通知（正文=会话标题，每日任务跳过），看到 `from=waiting_for_permission` 自动清除；3 分钟没等到离开行自动超时。等待期间 `tick` 不再弹「工作完成」等台词，避免把待确认气泡盖掉（日志记「等待确认中，跳过工作完成气泡」）。只匹配固定英文状态枚举，不读对话正文；`WORKBUDDY_PET_LOGROOT` 可覆盖日志根（隔离自测用）。
+- **待审批兜底（尾随 WorkBuddy 日志）**：WorkBuddy 桌面版的「允许执行 Bash?」（AI 安全防护确认卡片）只让会话状态机进入 `waiting_for_permission`，**不会触发任何 Hook**（2026-12-24 实测）。桌宠每 300ms 尾随 `%USERPROFILE%\.workbuddy\logs` 最新两个日期目录里的 `*.log`：看到 `SessionRunStateMachine ... event=WAITING_FOR_PERMISSION` 就弹「需要你确认一下 ⚠️」气泡 + `waiting` 立绘 + 托盘通知（正文=会话标题，每日任务跳过），**待审批通知常驻不自动消失**：气泡到期自动续期、被别的台词顶掉后过期即补回，`waiting` 立绘保持；托盘通知每 7 秒静音补弹一次（系统托盘气球自己几秒就消失）。看到 `from=waiting_for_permission`、同会话恢复工具活动、或该会话完成/失败/中断时自动清除（15 分钟兜底超时）。等待期间 `tick` 不再弹「工作完成」等台词、关键词/主动关怀/闲聊气泡，避免把待确认气泡盖掉（日志记「等待确认中，跳过工作完成气泡」）。只匹配固定英文状态枚举，不读对话正文；`WORKBUDDY_PET_LOGROOT` 可覆盖日志根（隔离自测用）。
 
 ### 3. 关闭与卸载（三条路径）
 

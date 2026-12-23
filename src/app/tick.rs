@@ -16,6 +16,10 @@ pub(crate) fn tick(app: &mut App, now: i64) {
     poll_perm_wait(app, now);
     // 正在等用户确认（日志侦测到 waiting_for_permission 且未离开）
     let perm_waiting = app.evt_perm_since > 0;
+    // 待审批通知常驻：气泡续期不消失、等待立绘保持、托盘通知定时补弹
+    if perm_waiting {
+        keep_perm_wait(app, now);
+    }
 
     for p in app.particles.iter_mut() {
         p.x += p.vx;
@@ -155,7 +159,9 @@ pub(crate) fn tick(app: &mut App, now: i64) {
         push_quest(app, "tool", 1, now);
         burst(app, 0x1f4ac, now); // 原版 tool/thinking 状态变化 burst("…")
         set_mood(app, "running", now + 2_000, true);
-        say(app, "work", "start", now);
+        if !perm_waiting {
+            say(app, "work", "start", now);
+        }
         app.evt_stall_warned = false; // 新一轮：允许再次提示
         app.st.touch();
     }
@@ -166,6 +172,7 @@ pub(crate) fn tick(app: &mut App, now: i64) {
 
     /* ---- 关键词感知：拿活跃会话标题当输入 ---- */
     if app.st.settings.keywords
+        && !perm_waiting
         && !app.status.title.is_empty()
         && !app.st.recent_lines.iter().any(|l| *l == app.status.title)
     {
@@ -286,7 +293,9 @@ pub(crate) fn tick(app: &mut App, now: i64) {
         }
     }
 
-    maybe_proactive(app, now, app.status.working_active > 0);
+    if !perm_waiting {
+        maybe_proactive(app, now, app.status.working_active > 0);
+    }
 
     /* ---- 派生姿势与换装动画（对齐原版 setPose 的 motion-hide swap）---- */
     let busy = app.state_name == "tool";

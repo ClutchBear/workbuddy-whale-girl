@@ -205,6 +205,10 @@ pub(crate) struct App {
     evt_perm_scan: i64,
     evt_perm_since: i64,
     evt_perm_last_fire: i64,
+    /// 待审批期间：上次（重）弹托盘通知的时刻 / 等待中的会话前缀 / 托盘正文（会话标题）
+    evt_perm_toast_at: i64,
+    evt_perm_sess: String,
+    evt_perm_body: String,
 }
 
 pub(crate) static APP: OnceLock<Mutex<App>> = OnceLock::new();

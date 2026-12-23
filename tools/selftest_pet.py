@@ -176,7 +176,17 @@ def main():
                 " | sessionId=u | event=WAITING_FOR_PERMISSION | from=tool_executing"
                 " | to=waiting_for_permission | lifecycle=waiting | busy=true"
                 " | queueBusy=true | elapsedSinceLastTransitionMs=1440 | toolName=Bash\n")
-    time.sleep(3)
+    # 等 8 秒（超过气泡 4.5 秒寿命与 7 秒重弹间隔）：气泡应常驻、托盘通知应重弹
+    time.sleep(8)
+    mid = log_text()
+    ticks = [l for l in mid.splitlines() if "tick alive" in l]
+    last_tick = ticks[-1] if ticks else ""
+    print("⑪ 期望日志出现「perm-wait: 检测到等待确认」 ->",
+          "OK" if "perm-wait: 检测到等待确认 session=u" in mid else "MISSING")
+    print("⑪b 等待超过气泡寿命后气泡仍在 ->",
+          "OK" if "bubble=" in last_tick and "bubble=0/0" not in last_tick else "BAD: " + last_tick)
+    print("⑪c 托盘通知重弹 ->",
+          "OK" if "perm-wait: 重弹托盘通知" in mid else "MISSING")
     with open(WLOG, "a", encoding="utf-8") as f:
         f.write("[2026/12/24 02:53:38.741] [Info] [pid=1] [SessionRunStateMachine] transition"
                 " | sessionId=u | event=TOOL_STARTED | from=waiting_for_permission"
@@ -184,8 +194,6 @@ def main():
     time.sleep(3)
     with open(LOG, encoding="utf-8", errors="replace") as f:
         txt = f.read()
-    print("⑪ 期望日志出现「perm-wait: 检测到等待确认」 ->",
-          "OK" if "perm-wait: 检测到等待确认 session=u" in txt else "MISSING")
     print("⑫ 期望日志出现「perm-wait: 已离开等待确认」 ->",
           "OK" if "perm-wait: 已离开等待确认" in txt else "MISSING")
 

@@ -163,6 +163,10 @@ fn handle_event(app: &mut App, txt: &str, now: i64) {
                 }
             }
         }
+        // 等待确认的会话恢复工具调用 = 已放行/已拒绝，待审批状态结束
+        if sess_match(&app.evt_perm_sess, &session) {
+            clear_perm_wait(app, now, "同会话恢复活动");
+        }
         return;
     }
 
@@ -189,6 +193,10 @@ fn handle_event(app: &mut App, txt: &str, now: i64) {
             app.evt_sess_active.retain(|(s, _)| {
                 !sid.starts_with(s.as_str()) && !s.starts_with(sid.as_str())
             });
+        }
+        // 等待确认的会话直接结束（被取消/终止）⇒ 待审批状态结束
+        if app.evt_perm_sess.is_empty() || sess_match(&app.evt_perm_sess, &session) {
+            clear_perm_wait(app, now, "会话已结束");
         }
     }
     // 每日任务（后台自动化会话）不打扰：不弹气泡、不发系统通知
@@ -222,7 +230,7 @@ fn handle_event(app: &mut App, txt: &str, now: i64) {
         if let Some(e) = app.evt_session_at.iter_mut().find(|(s, _)| s == &session) {
             e.1 = now;
         } else {
-            app.evt_session_at.push((session, now));
+            app.evt_session_at.push((session.clone(), now));
             if app.evt_session_at.len() > 16 {
                 app.evt_session_at.remove(0);
             }
@@ -244,6 +252,10 @@ fn handle_event(app: &mut App, txt: &str, now: i64) {
     logf(&format!("events: toast title={} body={}", toast_title, toast_body));
     if toast_on() {
         toast_tray(app.hwnd, pose, tray_title, &toast_title, &toast_body, flags);
+    }
+    // Hook 路的待审批（awaiting_approval）也走常驻：气泡 + 托盘通知等到会话恢复/结束才收
+    if kind == "awaiting_approval" {
+        set_perm_wait(app, &session, &toast_body, now);
     }
     app.st.touch();
 }
@@ -324,10 +336,10 @@ pub(crate) fn poll_perm_wait(app: &mut App, now: i64) {
     }
     app.evt_perm_scan = now;
 
-    // 超时兜底：3 分钟没等到「离开等待」的日志行就自动清除
-    if app.evt_perm_since > 0 && now - app.evt_perm_since > 180_000 {
-        app.evt_perm_since = 0;
-        logf_force("perm-wait: 超时 3 分钟未等到离开等待，自动清除待确认状态");
+    // 兜底超时（15 分钟）：等待本身可以很长（通知常驻不自动消失），
+    // 只有兜底日志漏行时才靠它清掉；正常离开靠 from=waiting_for_permission / 会话活动 / 终态事件
+    if app.evt_perm_since > 0 && now - app.evt_perm_since > PERM_FALLBACK_MS {
+        clear_perm_wait(app, now, "超时 15 分钟兜底");
     }
 
     let files = candidate_logs();
@@ -402,6 +414,79 @@ fn short_id(s: &str) -> String {
     s.chars().take(8).collect()
 }
 
+/// 待审批气泡文案（托盘标题也拼它）；保持逻辑靠字符串比对，别在这里加变量
+pub(crate) const PERM_LINE: &str = "需要你确认一下 ⚠️";
+/// 兜底超时：留给「离开等待」日志行漏掉的情况
+const PERM_FALLBACK_MS: i64 = 15 * 60_000;
+/// 待审批期间托盘通知的重弹间隔（系统气球自身几秒就消失）
+const PERM_TOAST_REPEAT_MS: i64 = 7_000;
+
+fn sess_match(a: &str, b: &str) -> bool {
+    !a.is_empty() && !b.is_empty() && (a.starts_with(b) || b.starts_with(a))
+}
+
+/// 记录进入「等待确认」：会话前缀用于后续事件判离开，正文供托盘重弹复用
+fn set_perm_wait(app: &mut App, session: &str, body: &str, now: i64) {
+    app.evt_perm_since = now;
+    app.evt_perm_last_fire = now;
+    app.evt_perm_toast_at = now;
+    app.evt_perm_sess = session.chars().take(16).collect();
+    app.evt_perm_body = body.to_string();
+}
+
+/// 离开等待确认：清标记，气泡留 1.8 秒再正常淡出（不硬切）
+fn clear_perm_wait(app: &mut App, now: i64, why: &str) {
+    if app.evt_perm_since <= 0 {
+        return;
+    }
+    app.evt_perm_since = 0;
+    app.evt_perm_sess.clear();
+    logf_force(&format!("perm-wait: 已离开等待确认（{}）", why));
+    if app.bubble.0 == PERM_LINE {
+        app.bubble.1 = now + 1_800;
+        app.bubble_out_at = 0;
+    }
+}
+
+/// 每帧调用（仅等待期间）：让待审批通知「不自动消失」——
+/// 气泡到期续命（被别的台词顶掉就等它过期后补回）、保持等待立绘、
+/// 托盘通知每 7 秒静音补弹一次（系统托盘气球自己几秒后就会消失）。
+pub(crate) fn keep_perm_wait(app: &mut App, now: i64) {
+    if app.evt_perm_since <= 0 {
+        return;
+    }
+    if app.bubble.0.is_empty() || app.bubble.1 <= now {
+        set_bubble(app, PERM_LINE, now);
+    } else if app.bubble.0 == PERM_LINE {
+        app.bubble.1 = now + 5_000; // 续期，永不进入淡出
+        app.bubble_out_at = 0;
+    }
+    // 等待立绘也常驻（不重播换装动画）
+    let waiting_pose = matches!(&app.mood, Some((p, until, _)) if p == "waiting" && *until > now);
+    if !waiting_pose {
+        set_mood(app, "waiting", now + 3_000, false);
+    }
+    if toast_on() && now - app.evt_perm_toast_at >= PERM_TOAST_REPEAT_MS {
+        app.evt_perm_toast_at = now;
+        logf("perm-wait: 重弹托盘通知（通知常驻，系统气球自动消失后补弹）");
+        let tray_title = "鲸鱼娘 · 等待确认";
+        let toast_title = format!("鲸鱼娘 · {}", PERM_LINE);
+        let body = if app.evt_perm_body.is_empty() {
+            "待确认操作".to_string()
+        } else {
+            app.evt_perm_body.clone()
+        };
+        toast_tray(
+            app.hwnd,
+            "waiting",
+            tray_title,
+            &toast_title,
+            &body,
+            NIIF_WARNING.0 | NIIF_NOSOUND.0,
+        );
+    }
+}
+
 fn handle_wait_line(app: &mut App, line: &str, now: i64) {
     if !line.contains("SessionRunStateMachine") {
         return;
@@ -410,10 +495,7 @@ fn handle_wait_line(app: &mut App, line: &str, now: i64) {
         let session = field_after(line, "sessionId=").unwrap_or("").to_string();
         on_perm_wait(app, &session, now);
     } else if line.contains("from=waiting_for_permission") {
-        if app.evt_perm_since > 0 {
-            app.evt_perm_since = 0;
-            logf_force("perm-wait: 已离开等待确认（from=waiting_for_permission）");
-        }
+        clear_perm_wait(app, now, "日志 from=waiting_for_permission");
     }
 }
 
@@ -430,7 +512,7 @@ fn on_perm_wait(app: &mut App, session: &str, now: i64) {
         ));
         return;
     }
-    let line = "需要你确认一下 ⚠️";
+    let line = PERM_LINE;
     let tray_title = "鲸鱼娘 · 等待确认";
     let toast_title = format!("鲸鱼娘 · {}", line);
     let toast_body = sess_title.unwrap_or_else(|| {
@@ -445,8 +527,7 @@ fn on_perm_wait(app: &mut App, session: &str, now: i64) {
         short_id(session),
         toast_body
     ));
-    app.evt_perm_since = now;
-    app.evt_perm_last_fire = now;
+    set_perm_wait(app, session, &toast_body, now);
     if !notify_on() {
         return;
     }
