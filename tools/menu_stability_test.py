@@ -23,13 +23,17 @@ def pt2abs(x, y):
     return int(x * 65535 / SW), int(y * 65535 / SH)
 
 
-def rclick(x, y):
+def rclick(hwnd, x, y):
     ax, ay = pt2abs(x, y)
     u.mouse_event(MOVE | ABS, ax, ay, 0, 0)
-    time.sleep(0.2)
+    time.sleep(0.05)
+    # 鼠标到位后再确认一次顶层是桌宠：立绘换姿势可能让原选点变透明（穿透）
+    if u.WindowFromPoint(wt.POINT(x, y)) != hwnd:
+        return False
     u.mouse_event(RDOWN | ABS, ax, ay, 0, 0)
-    time.sleep(0.1)
+    time.sleep(0.08)
     u.mouse_event(RUP | ABS, ax, ay, 0, 0)
+    return True
 
 
 def esc():
@@ -72,27 +76,37 @@ WM_NCHITTEST = 0x0084
 
 
 def hit(hwnd, sx, sy):
-    """问窗口：这点算不算"打在我身上"。2=HTCAPTION(可拖)，-1=HTTRANSPARENT(穿透)"""
-    lp = ((sy & 0xFFFF) << 16) | (sx & 0xFFFF)
+    """问窗口：这点算不算"打在我身上"。1=HTCLIENT，2=HTCAPTION(可拖)，-1=HTTRANSPARENT(穿透)。
+    注意 WM_NCHITTEST 的 lparam 是客户区坐标，要先把屏幕坐标减掉窗口原点。"""
+    r = wt.RECT()
+    u.GetWindowRect(hwnd, ctypes.byref(r))
+    cx, cy = sx - r.left, sy - r.top
+    lp = ((cy & 0xFFFF) << 16) | (cx & 0xFFFF)
     return u.SendMessageW(hwnd, WM_NCHITTEST, 0, lp)
+
+
+def on_pet(hwnd, sx, sy):
+    """分层窗口按 alpha 穿透，WindowFromPoint 会跳过透明区直接返回下层窗口。"""
+    return u.WindowFromPoint(wt.POINT(sx, sy)) == hwnd
 
 
 def pick_opaque_point(hwnd):
     """不同姿态的立绘透明区域不一样，几何中心可能是空的 —— 必须现探测。
-    命中判定按像素 alpha 走，所以这里直接用 WM_NCHITTEST 扫描出一个不透明点。"""
+    用 WindowFromPoint 判断该点是否真的落在宠物窗口上（透明区会穿透）。"""
     r = wt.RECT()
     u.GetWindowRect(hwnd, ctypes.byref(r))
     w, h = r.right - r.left, r.bottom - r.top
     stage = h - round(95 * u.GetDpiForWindow(hwnd) / 96)
     cands = []
     # 立绘区域网格 + HUD 兜底（HUD 永远不透明）
-    for fy in (0.30, 0.45, 0.60, 0.75):
-        for fx in (0.30, 0.50, 0.70):
-            cands.append((r.left + int(w * fx), r.top + int(stage * fy)))
-    for fy in (0.90, 0.97):
+    # 立绘主体（中下部）最稳；头顶/气泡区在换姿势或弹气泡时可能变透明/被挡
+    for fy in (0.62, 0.70, 0.55, 0.75, 0.48, 0.80, 0.40):
+        for fx in (0.50, 0.40, 0.60, 0.30, 0.70):
+            cands.append((r.left + int(w * fx), r.top + int(h * fy)))
+    for fy in (0.95, 0.90):
         cands.append((r.left + int(w * 0.5), r.top + int(h * fy)))
     for (x, y) in cands:
-        if hit(hwnd, x, y) == 2:
+        if on_pet(hwnd, x, y):
             return x, y
     return None
 
@@ -120,7 +134,19 @@ def main():
         u.GetClassNameW(top, tb, 256)
         mine = "桌宠" if top == hwnd else f"被 {tb.value}(0x{top:X}) 盖住"
         print(f"  第 {i} 次准备：点 ({x},{y}) 命中={hit(hwnd, x, y)} 顶层={mine}")
-        rclick(x, y)
+        clicked = False
+        for _ in range(6):
+            if rclick(hwnd, x, y):
+                clicked = True
+                break
+            spot = pick_opaque_point(hwnd)
+            if not spot:
+                break
+            x, y = spot
+            time.sleep(0.1)
+        if not clicked:
+            print(f"  第 {i} 次：点 ({x},{y}) 落在透明区，跳过")
+            continue
         time.sleep(1.0)
         c = menu_count()
         if c:

@@ -201,25 +201,24 @@ pub(crate) fn on_command(app: &mut App, id: usize, now: i64) {
         M_FEED => feed(app, now),
         M_POKE => poke(app, now),
         M_PRAISE => praise(app, now),
-        M_GAME => {
-            if app.st.settings.game {
-                app.st.game = Some(core::game_new_state(now));
-                app.page = Page::Game;
-                set_bubble(app, "来戳泡泡吧！30 秒一局～", now);
-            }
-        }
-        M_CATCH => {
-            if app.st.settings.game {
-                app.st.catch = Some(core::catch_new_state(now));
-                app.page = Page::Game;
-                set_bubble(app, "接零食！左右移动篮子～", now);
-            }
-        }
-        M_GROW => app.page = Page::Quests,
         M_SETTINGS => {
             app.page = Page::Settings;
             app.scroll = 0;
         }
+        M_HOOK_STATUS => {
+            let line = hook_status_line();
+            logf(&format!("menu: hook_status -> {line}"));
+            set_bubble(app, &line, now);
+        }
+        M_TEST_NOTIFY => match write_test_event() {
+            Ok(f) => logf(&format!("menu: test_notify -> {f}")),
+            Err(e) => {
+                logf(&format!("menu: test_notify 失败: {e}"));
+                set_bubble(app, "测试事件写入失败，看日志", now);
+            }
+        },
+        M_HOOK_INSTALL => bridge_cmd(app, "--install-hook", now),
+        M_HOOK_UNINSTALL => bridge_cmd(app, "--uninstall-hook", now),
         M_HOME => {
             app.st.float_x = None;
             app.st.float_y = None;
@@ -232,5 +231,35 @@ pub(crate) fn on_command(app: &mut App, id: usize, now: i64) {
         M_SHOW => toggle_visible(app),
         M_QUIT => unsafe { PostQuitMessage(0) },
         _ => {}
+    }
+}
+
+/// 菜单「安装 / 卸载 Hook」：调同目录 wb-pet-bridge.exe，按输出给气泡摘要
+fn bridge_cmd(app: &mut App, arg: &str, now: i64) {
+    let install = arg == "--install-hook";
+    match run_bridge(arg) {
+        Ok(first) => {
+            let line = if first.contains("已安装过") {
+                "Hook 本来就在，没动它"
+            } else if first.contains("没有找到") {
+                "本来就没装 Hook"
+            } else if install {
+                "Hook 已安装 ✓"
+            } else {
+                "Hook 已卸载 ✓"
+            };
+            set_bubble(app, line, now);
+        }
+        Err(e) => {
+            logf(&format!("menu: bridge {arg} 失败: {e}"));
+            let line = if e.contains("缺 wb-pet-bridge") {
+                "同目录缺 wb-pet-bridge.exe"
+            } else if install {
+                "安装失败，看日志"
+            } else {
+                "卸载失败，看日志"
+            };
+            set_bubble(app, line, now);
+        }
     }
 }

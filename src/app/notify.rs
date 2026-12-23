@@ -157,3 +157,137 @@ fn handle_event(app: &mut App, txt: &str, now: i64) {
     }
     app.st.touch();
 }
+
+/* ============================ 右键菜单集成项（S2.2） ============================ */
+
+/// 与 bridge 相同的 settings.json 定位（支持 WORKBUDDY_SETTINGS 覆盖，便于隔离测试）
+fn settings_path() -> std::path::PathBuf {
+    if let Ok(p) = std::env::var("WORKBUDDY_SETTINGS") {
+        if !p.is_empty() {
+            return std::path::PathBuf::from(p);
+        }
+    }
+    let home = std::env::var("USERPROFILE").unwrap_or_default();
+    std::path::PathBuf::from(home).join(".workbuddy").join("settings.json")
+}
+
+/// 与 bridge 相同的本桥条目判据：command 含 `wb-pet-bridge` 或 `--source wb-pet`
+fn is_ours_hook(h: &serde_json::Value) -> bool {
+    h.get("command")
+        .and_then(|c| c.as_str())
+        .map(|c| c.contains("wb-pet-bridge") || c.contains("--source wb-pet"))
+        .unwrap_or(false)
+}
+
+/// 4 个事件里已装本桥的个数；Err 为读/解析 settings.json 失败原因
+fn hook_installed_events() -> Result<usize, String> {
+    let p = settings_path();
+    let raw = std::fs::read_to_string(&p).map_err(|e| format!("读不到 settings.json（{e}）"))?;
+    let v: serde_json::Value =
+        serde_json::from_str(&raw).map_err(|e| format!("settings.json 解析失败（{e}）"))?;
+    let mut n = 0usize;
+    for ev in ["Stop", "StopFailure", "Notification", "PermissionRequest"] {
+        let ours = v
+            .get("hooks")
+            .and_then(|h| h.get(ev))
+            .and_then(|a| a.as_array())
+            .map(|gs| {
+                gs.iter().any(|g| {
+                    g.get("hooks")
+                        .and_then(|h| h.as_array())
+                        .map(|hs| hs.iter().any(is_ours_hook))
+                        .unwrap_or(false)
+                })
+            })
+            .unwrap_or(false);
+        if ours {
+            n += 1;
+        }
+    }
+    Ok(n)
+}
+
+/// 事件目录摘要：(待处理数, 已归档数)
+fn event_counts() -> (usize, usize) {
+    let dir = events_dir();
+    let pending = std::fs::read_dir(&dir)
+        .map(|rd| {
+            rd.flatten()
+                .filter(|e| {
+                    let p = e.path();
+                    p.is_file() && p.extension().map(|x| x == "json").unwrap_or(false)
+                })
+                .count()
+        })
+        .unwrap_or(0);
+    let archived = std::fs::read_dir(dir.join("processed")).map(|rd| rd.count()).unwrap_or(0);
+    (pending, archived)
+}
+
+/// 菜单「集成状态」：一行摘要（气泡显示，完整信息写日志）
+pub(crate) fn hook_status_line() -> String {
+    let (pending, archived) = event_counts();
+    match hook_installed_events() {
+        Ok(0) => format!("Hook 未安装 0/4 · 待处理 {pending} · 已归档 {archived}"),
+        Ok(n) => format!("Hook 已装 {n}/4 · 待处理 {pending} · 已归档 {archived}"),
+        Err(e) => format!("{e}；待处理 {pending} · 已归档 {archived}"),
+    }
+}
+
+/// 菜单「测试通知」：写一条 Stop/completed 事件（同 `wb-pet-bridge --test-notify`）
+pub(crate) fn write_test_event() -> Result<String, String> {
+    let dir = events_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| format!("建目录失败: {e}"))?;
+    let ms = now_ms().max(0) as u64;
+    let pid = std::process::id();
+    let name = format!("{}_{}_{}.json", ms, 0, pid);
+    let obj = serde_json::json!({
+        "v": 1,
+        "id": format!("{}-{}-{}", ms, pid, 0),
+        "event": "Stop",
+        "ts": ms,
+        "session_id": "selftest",
+        "cwd_name": "",
+        "kind": "completed",
+    });
+    let body = obj.to_string();
+    let tmp = dir.join(format!(".{}.tmp", name));
+    std::fs::write(&tmp, body.as_bytes()).map_err(|e| format!("写临时文件失败: {e}"))?;
+    if std::fs::rename(&tmp, dir.join(&name)).is_err() {
+        std::fs::write(dir.join(&name), body.as_bytes()).map_err(|e| format!("写事件失败: {e}"))?;
+        let _ = std::fs::remove_file(&tmp);
+    }
+    Ok(name)
+}
+
+/// 菜单「安装/卸载 Hook」：调用同目录 `wb-pet-bridge.exe`（隐藏窗口），返回输出首行
+pub(crate) fn run_bridge(arg: &str) -> Result<String, String> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+    let dir = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+        .ok_or_else(|| "找不到自身路径".to_string())?;
+    let bridge = dir.join("wb-pet-bridge.exe");
+    if !bridge.exists() {
+        return Err("同目录缺 wb-pet-bridge.exe".into());
+    }
+    let out = std::process::Command::new(&bridge)
+        .arg(arg)
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map_err(|e| format!("启动 bridge 失败: {e}"))?;
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    let err = String::from_utf8_lossy(&out.stderr).into_owned();
+    logf(&format!(
+        "bridge {arg}: exit={:?} out={} err={}",
+        out.status.code(),
+        text.trim(),
+        err.trim()
+    ));
+    if !out.status.success() {
+        return Err("bridge 退出异常".into());
+    }
+    Ok(text.lines().next().unwrap_or("").trim().to_string())
+}
