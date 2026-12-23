@@ -3,9 +3,10 @@
 用法：python tools/selftest_bridge.py [--exe <wb-pet-bridge.exe>]
 
 用例 1  喂 JSON：Stop(completed/cancelled/未知值) / StopFailure / Notification(permission_prompt/idle_prompt) /
-        PermissionRequest → 检查事件文件字段、隐私字段不落盘、原子写无 .tmp 残留、文件 ACL 不含普通用户组
+        PermissionRequest / PreToolUse(activity 心跳) → 检查事件文件字段、隐私字段不落盘、
+        原子写无 .tmp 残留、文件 ACL 不含普通用户组；另验心跳 30 秒节流与明确事件后复位
 用例 2  畸形输入：非法 JSON / 空 stdin / null / 数组 → 仍落最小事件且退出码 0
-用例 3  settings.json 隔离副本：基线 → --install-hook（每事件 +1、原条目不动、二次运行幂等、有备份）
+用例 3  settings.json 隔离副本：基线 → --install-hook（5 事件每事件 +1、原条目不动、二次运行幂等、有备份）
         → --uninstall-hook（JSON 复原如初、二次运行无副作用）
 
 隔离方式：事件目录与 settings 副本都放在 %LOCALAPPDATA%\\wb-pet\\selftest\\ 下
@@ -22,7 +23,7 @@ import sys
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-EVENTS_4 = ["Stop", "StopFailure", "Notification", "PermissionRequest"]
+EVENTS_ALL = ["Stop", "StopFailure", "Notification", "PermissionRequest", "PreToolUse"]
 
 # 工作目录：镜像生产位置（%LOCALAPPDATA%\wb-pet），继承用户目录 ACL
 WORK = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.join(os.environ.get("USERPROFILE", ""), "AppData", "Local"),
@@ -57,6 +58,10 @@ def reset_events():
     if os.path.isdir(EVENTS):
         shutil.rmtree(EVENTS)
     os.makedirs(EVENTS, exist_ok=True)
+    # 心跳节流戳（与事件目录同级）也一起清，保证用例间互不影响
+    stamp = os.path.join(WORK, ".activity-stamp")
+    if os.path.exists(stamp):
+        os.remove(stamp)
 
 
 def event_files():
@@ -130,6 +135,11 @@ def case1(exe):
         dict(name="PermissionRequest（超长 tool_name / cwd 截断）", ev="PermissionRequest", expect="awaiting_approval",
              payload={"session_id": "sess-perm-0002", "cwd": long_cwd, "tool_name": long_tool},
              session="sess-perm-0002", cwd_name="d" * 40, tool=long_tool[:32], secrets=[]),
+        dict(name="PreToolUse（activity 心跳，带 tool_input.command）", ev="PreToolUse", expect="activity",
+             payload={"session_id": "sess-pre-0001", "cwd": "D:\\proj\\doc", "tool_name": "Bash",
+                      "tool_input": {"command": "SECRET_CMD_5a6f"},
+                      "transcript_path": "C:\\secret\\SECRET_TRANSCRIPT_7b1c.jsonl"},
+             session="sess-pre-0001", cwd_name="doc", tool=None, secrets=["SECRET_CMD_5a6f", "SECRET_TRANSCRIPT_7b1c"]),
     ]
 
     for c in cases:
@@ -175,6 +185,28 @@ def case1(exe):
         check(not tmp_leftovers(), "无 .tmp 残留")
         check_acl(path)
 
+    # PreToolUse 心跳 30 秒节流：30s 内重复心跳只落第一个；明确事件（Stop）到达后复位
+    print("  -- PreToolUse 心跳节流与明确事件复位")
+    reset_events()
+    pre = json.dumps({"session_id": "sess-throttle-1", "cwd": "D:\\proj\\doc", "tool_name": "Bash"},
+                     ensure_ascii=False).encode("utf-8")
+    rc, out, err = run_bridge(exe, ["--source", "wb-pet", "--event", "PreToolUse"], pre)
+    check(rc == 0 and len(event_files()) == 1, "首次 PreToolUse 落盘 1 个事件", (rc, event_files()))
+    rc, out, err = run_bridge(exe, ["--source", "wb-pet", "--event", "PreToolUse"], pre)
+    check(rc == 0, "30s 内二次 PreToolUse 退出码 0", rc)
+    check(len(event_files()) == 1, "30s 内二次 PreToolUse 被节流（事件数仍 1）", event_files())
+    check(os.path.exists(os.path.join(WORK, ".activity-stamp")), "节流戳 .activity-stamp 已生成")
+    stop = json.dumps({"session_id": "sess-throttle-1", "stop_reason": "completed"}).encode("utf-8")
+    rc, out, err = run_bridge(exe, ["--source", "wb-pet", "--event", "Stop"], stop)
+    check(rc == 0 and len(event_files()) == 2, "Stop 明确事件正常落盘", (rc, event_files()))
+    rc, out, err = run_bridge(exe, ["--source", "wb-pet", "--event", "PreToolUse"], pre)
+    check(rc == 0 and len(event_files()) == 3, "Stop 后 PreToolUse 节流已复位（再落 1 个）", event_files())
+    kinds = []
+    for f in event_files():
+        with open(os.path.join(EVENTS, f), encoding="utf-8") as fh:
+            kinds.append(json.load(fh).get("kind"))
+    check(kinds == ["activity", "completed", "activity"], "事件顺序 activity → completed → activity", kinds)
+
 
 # ---------------------------- 用例 2：畸形输入 ----------------------------
 
@@ -219,7 +251,7 @@ def hook_stats(path):
     with open(path, encoding="utf-8") as f:
         v = json.load(f)
     res = {}
-    for ev in EVENTS_4:
+    for ev in EVENTS_ALL:
         cmds = []
         for g in v.get("hooks", {}).get(ev, []) or []:
             for h in (g.get("hooks") or []):
@@ -246,7 +278,7 @@ def make_baseline():
     hooks = v.setdefault("hooks", {})
     if not isinstance(hooks, dict):
         hooks = v["hooks"] = {}
-    for ev in EVENTS_4:
+    for ev in EVENTS_ALL:
         arr = hooks.get(ev)
         if not isinstance(arr, list):
             arr = []
@@ -278,14 +310,14 @@ def case3(exe):
         f.write(raw_baseline)
 
     base = hook_stats(SETTINGS)
-    print("  基线条数：" + "  ".join("%s=%d" % (e, base[e]["total"]) for e in EVENTS_4))
-    for ev in EVENTS_4:
+    print("  基线条数：" + "  ".join("%s=%d" % (e, base[e]["total"]) for e in EVENTS_ALL))
+    for ev in EVENTS_ALL:
         check(base[ev]["ours"] == 0, "基线 %s 无本桥条目" % ev, base[ev]["ours"])
 
     # hook-status 应报未安装
     rc, out, err = run_bridge(exe, ["--hook-status"])
     check(rc == 0, "--hook-status 退出码 0", rc)
-    check(all(("未安装" in out) for _ in [0]) and out.count("未安装") >= 4, "--hook-status 四个事件均报未安装",
+    check(out.count("未安装") >= len(EVENTS_ALL), "--hook-status 五个事件均报未安装",
           out.count("未安装"))
 
     # 第一次安装
@@ -294,8 +326,8 @@ def case3(exe):
     check("已追加" in out, "输出含「已追加」", out[:120].strip())
     raw_installed = open(SETTINGS, encoding="utf-8").read()
     inst = hook_stats(SETTINGS)
-    print("  安装后条数：" + "  ".join("%s=%d" % (e, inst[e]["total"]) for e in EVENTS_4))
-    for ev in EVENTS_4:
+    print("  安装后条数：" + "  ".join("%s=%d" % (e, inst[e]["total"]) for e in EVENTS_ALL))
+    for ev in EVENTS_ALL:
         check(inst[ev]["ours"] == 1, "%s 本桥条目 = 1" % ev, inst[ev]["ours"])
         check(inst[ev]["total"] == base[ev]["total"] + 1, "%s 总条数 = 基线 + 1（%d -> %d）"
               % (ev, base[ev]["total"], inst[ev]["total"]), inst[ev]["total"])
@@ -311,17 +343,17 @@ def case3(exe):
     check(rc == 0, "二次 --install-hook 退出码 0", rc)
     check("已安装过" in out, "二次安装提示已安装过", out[:120].strip())
     inst2 = hook_stats(SETTINGS)
-    check(all(inst2[e]["total"] == inst[e]["total"] for e in EVENTS_4), "二次安装条数不变")
+    check(all(inst2[e]["total"] == inst[e]["total"] for e in EVENTS_ALL), "二次安装条数不变")
     check(len(sorted(glob.glob(SETTINGS + ".wb-pet-bak-*"))) == 1, "二次安装不产生新备份")
 
     # 卸载（等 1 秒让备份文件名不撞车）
     time.sleep(1.1)
     rc, out, err = run_bridge(exe, ["--uninstall-hook"])
     check(rc == 0, "--uninstall-hook 退出码 0", rc)
-    check("已移除 4 条" in out, "输出含「已移除 4 条」", out[:120].strip())
+    check("已移除 5 条" in out, "输出含「已移除 5 条」", out[:120].strip())
     un = hook_stats(SETTINGS)
-    print("  卸载后条数：" + "  ".join("%s=%d" % (e, un[e]["total"]) for e in EVENTS_4))
-    for ev in EVENTS_4:
+    print("  卸载后条数：" + "  ".join("%s=%d" % (e, un[e]["total"]) for e in EVENTS_ALL))
+    for ev in EVENTS_ALL:
         check(un[ev]["ours"] == 0, "%s 本桥条目已清空" % ev, un[ev]["ours"])
         check(un[ev]["total"] == base[ev]["total"], "%s 总条数恢复基线（%d）" % (ev, base[ev]["total"]), un[ev]["total"])
         check(un[ev]["others"] == base[ev]["others"], "%s 原有条目原样保留" % ev)

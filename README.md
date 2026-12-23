@@ -103,6 +103,7 @@ cd workbuddy-whale-musume
 | `WORKBUDDY_PET_TOAST` | 开 | 设为 `0` 关闭系统托盘通知（保留宠物气泡） |
 | `WORKBUDDY_PET_EVENTS` | `%LOCALAPPDATA%\wb-pet\events` | 事件目录（bridge 写、桌宠读；调试 / 隔离自测用） |
 | `WORKBUDDY_SETTINGS` | `%USERPROFILE%\.workbuddy\settings.json` | bridge 读写的 Hook 配置路径（隔离自测用，避免动真实配置） |
+| `WORKBUDDY_PET_STALL_MS` | `300000`（5 分钟） | 静默挂起看门狗阈值：working 状态下距上次 `PreToolUse` 心跳超过该毫秒数弹一次「可能卡住」；调试 / 隔离自测用 |
 
 ---
 
@@ -201,7 +202,7 @@ cd dist
 .\wb-pet-bridge.exe --install-hook
 ```
 
-- 往 `%USERPROFILE%\.workbuddy\settings.json` 的 `hooks` 追加 4 个事件：`Stop`、`StopFailure`、`Notification`、`PermissionRequest`；command 为 `"<本目录>\wb-pet-bridge.exe" --source wb-pet --event <事件>`，timeout 8s。
+- 往 `%USERPROFILE%\.workbuddy\settings.json` 的 `hooks` 追加 5 个事件：`Stop`、`StopFailure`、`Notification`、`PermissionRequest`、`PreToolUse`；command 为 `"<本目录>\wb-pet-bridge.exe" --source wb-pet --event <事件>`，timeout 8s。`PreToolUse` 只作心跳（不弹气泡，30 秒内重复调用由 bridge 节流跳过）。
 - 改写前自动备份为 `settings.json.wb-pet-bak-<yyyymmdd-hhmmss>`；按 command 中的 `wb-pet-bridge` / `--source wb-pet` 标记判断是否已装，**重复运行幂等**，不会重复添加。
 - **与其它 hook 共存**：同一事件下 AgentBro 等工具的条目原样保留、各占一组，互不影响；卸载只删本桥标记的条目。
 - 改完 hook 后建议重启一次 WorkBuddy（或新开窗口）让配置生效。
@@ -216,9 +217,11 @@ cd dist
 | `PermissionRequest` | — | `waiting` | 需要你确认一下 ⚠️ |
 | `Notification` | 仅 `permission_prompt` | `waiting` | 需要你确认一下 ⚠️ |
 | `Notification` | `idle_prompt` 等 | 忽略 | — |
+| `PreToolUse` | 每次工具调用（bridge 30 秒节流） | — | 心跳 `kind=activity`，不弹气泡；只给看门狗计时 |
+| 看门狗（无 Hook 事件） | 仍在 working 且距上次心跳 > 5 分钟 | `waiting` | 好像卡住了，要不要看一眼？⏳ |
 
 - **节流**：全局 2 秒下限；完成 / 中断 10 秒冷却；同一会话 30 秒内合并；审批 / 失败不受完成冷却限制。
-- **实测限制**：断网或模型无响应时 WorkBuddy 不会发出任何 Hook 事件，此时不会有提醒（`StopFailure` 仅在宿主明确报错时触发）；静默挂起看门狗尚未实现。
+- **静默挂起看门狗**：断网或模型无响应时 WorkBuddy 不会发出任何 Hook 事件（`StopFailure` 仅在宿主明确报错时触发）。`PreToolUse` 心跳在每次工具调用时刷新计时；桌宠在 DB 仍为 `working` 且距上次心跳超过 5 分钟（`WORKBUDDY_PET_STALL_MS` 可调）时，弹一次「好像卡住了，要不要看一眼？⏳」+ `waiting` 立绘 + 托盘提示（`NIIF_WARNING`），**每轮最多一次**（收到 `Stop`/`StopFailure` 或本轮结束复位）。只提示「可能卡住」，不断定为失败——模型长思考或长工具调用也会静默。
 
 ### 3. 关闭与卸载（三条路径）
 
@@ -238,7 +241,7 @@ cd dist
 
 只删 command 含 `wb-pet-bridge` 或 `--source wb-pet` 的条目，其余 hook 不动；改写前同样自动备份。实测卸载后 `settings.json` 与安装前 JSON 完全相等。
 
-**③ 应急还原**：用 `settings.json.wb-pet-bak-*` 备份覆盖回去，或手动删除 4 个事件下含 `wb-pet-bridge` 的 hook 组。
+**③ 应急还原**：用 `settings.json.wb-pet-bak-*` 备份覆盖回去，或手动删除 5 个事件下含 `wb-pet-bridge` 的 hook 组。
 
 ### 4. 诊断与测试
 
@@ -256,7 +259,7 @@ cd dist
 
 ### 5. 隐私边界
 
-`wb-pet-bridge.exe` 只读取 Hook stdin JSON 里的枚举与 ID。事件文件仅含：`v`、`id`、`event`、`ts`、`session_id`（截前 16 位）、`cwd_name`（路径末级目录名，≤40 字）、`kind`，以及 `PermissionRequest` 时的 `tool`（工具名，≤32 字）。
+`wb-pet-bridge.exe` 只读取 Hook stdin JSON 里的枚举与 ID。事件文件仅含：`v`、`id`、`event`、`ts`、`session_id`（截前 16 位）、`cwd_name`（路径末级目录名，≤40 字）、`kind`，以及 `PermissionRequest` 时的 `tool`（工具名，≤32 字）；`PreToolUse` 心跳只记 `kind=activity`，连 `tool_name` 都不落盘。
 
 **不读取、不落盘**：`transcript_path`、`last_assistant_message`、`message`、`prompt`、`tool_input`（含 `command` / `description`）、`error_message` 等任何正文。事件文件只写在本机 `%LOCALAPPDATA%` 下，不上传网络；bridge 恒以退出码 0 结束、stdout 为空，不干预宿主对 hook 结果的判断。
 

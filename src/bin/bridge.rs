@@ -24,17 +24,19 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
 
-const EVENTS: [&str; 4] = ["Stop", "StopFailure", "Notification", "PermissionRequest"];
+const EVENTS: [&str; 5] = ["Stop", "StopFailure", "Notification", "PermissionRequest", "PreToolUse"];
 /// 卸载标记：command 含其一即视为本桥条目
 const MARK_BIN: &str = "wb-pet-bridge";
 const MARK_SRC: &str = "--source wb-pet";
 /// stdin 最长等待：PermissionRequest 场景宿主不一定立刻关管道（抓包脚本同样用了 3s 超时）
 const STDIN_TIMEOUT_MS: u64 = 1500;
+/// PreToolUse 心跳节流：每次工具调用都会触发，30 秒内只落一个事件文件
+const ACTIVITY_THROTTLE_MS: u64 = 30_000;
 
 const USAGE: &str = "\
 wb-pet-bridge —— WorkBuddy Hook 到桌宠事件文件的桥
 
-  wb-pet-bridge.exe --source wb-pet --event <Stop|StopFailure|Notification|PermissionRequest>
+  wb-pet-bridge.exe --source wb-pet --event <Stop|StopFailure|Notification|PermissionRequest|PreToolUse>
   wb-pet-bridge.exe --install-hook      安装（追加到 ~/.workbuddy/settings.json，自动备份）
   wb-pet-bridge.exe --uninstall-hook    卸载（只删本桥标记条目）
   wb-pet-bridge.exe --hook-status       查看安装状态与最近事件
@@ -163,8 +165,45 @@ fn classify(event: &str, v: &Value) -> Option<&'static str> {
             _ => None,
         },
         "PermissionRequest" => Some("awaiting_approval"),
+        // 心跳事件：不弹气泡，只让宠物知道「还在干活」（§6.4 看门狗）
+        "PreToolUse" => Some("activity"),
         _ => None,
     }
+}
+
+/// 心跳节流戳：与事件目录同级的 `.activity-stamp`（mtime = 上次落盘时刻）
+fn activity_stamp() -> PathBuf {
+    base_dir()
+        .parent()
+        .map(|d| d.join(".activity-stamp"))
+        .unwrap_or_else(|| PathBuf::from(".activity-stamp"))
+}
+
+/// true = 30 秒内已写过心跳，本次跳过（不更新戳）
+fn activity_throttled() -> bool {
+    let p = activity_stamp();
+    if let Ok(md) = fs::metadata(&p) {
+        if let Ok(m) = md.modified() {
+            let age = SystemTime::now()
+                .duration_since(m)
+                .map(|d| d.as_millis() as u64)
+                .unwrap_or(u64::MAX);
+            if age < ACTIVITY_THROTTLE_MS {
+                return true;
+            }
+        }
+    }
+    if let Some(parent) = p.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let _ = fs::write(&p, b"");
+    false
+}
+
+/// 明确事件（完成/失败/中断/待确认）到达 = 新一轮或本轮暂停：清掉节流戳，
+/// 让下一轮第一个 PreToolUse 必定落盘
+fn clear_activity_stamp() {
+    let _ = fs::remove_file(activity_stamp());
 }
 
 /// 写一条事件文件（tmp + rename 原子写）。返回文件名。
@@ -509,6 +548,10 @@ fn run() {
     let raw = read_stdin_timeout(STDIN_TIMEOUT_MS);
     let v: Value = serde_json::from_str(&raw).unwrap_or(Value::Null);
     let kind = classify(&ev, &v);
+    if kind == Some("activity") && activity_throttled() {
+        log_line(&format!("event={} 节流跳过（30s 内已有心跳）", ev));
+        return;
+    }
     let session = v
         .get("session_id")
         .and_then(|x| x.as_str())
@@ -524,14 +567,19 @@ fn run() {
     };
     match kind {
         Some(k) => match write_event(&ev, k, &session, &cwd, tool.as_deref()) {
-            Ok(f) => log_line(&format!(
-                "event={} kind={} session={} cwd={} -> {}",
-                ev,
-                k,
-                session.chars().take(8).collect::<String>(),
-                cwd,
-                f
-            )),
+            Ok(f) => {
+                log_line(&format!(
+                    "event={} kind={} session={} cwd={} -> {}",
+                    ev,
+                    k,
+                    session.chars().take(8).collect::<String>(),
+                    cwd,
+                    f
+                ));
+                if k != "activity" {
+                    clear_activity_stamp();
+                }
+            }
             Err(e) => log_line(&format!("event={} 写事件失败: {}", ev, e)),
         },
         None => log_line(&format!("event={} 忽略（无映射 kind）", ev)),

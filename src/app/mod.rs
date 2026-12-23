@@ -192,6 +192,9 @@ pub(crate) struct App {
     evt_seen: Vec<String>,
     evt_last_fire: i64,
     evt_session_at: Vec<(String, i64)>,
+    // 静默挂起看门狗（notify.rs）：最后一次 PreToolUse 心跳时刻 / 本轮是否已提示
+    evt_activity_at: i64,
+    evt_stall_warned: bool,
 }
 
 pub(crate) static APP: OnceLock<Mutex<App>> = OnceLock::new();

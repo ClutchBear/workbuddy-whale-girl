@@ -5,6 +5,8 @@
 //! - 消费后移入 `processed/`（保留最近 50 条）；
 //! - 节流：全局 2 秒下限；完成/中断 10 秒冷却；同会话 30 秒合并；
 //!   审批/失败不受完成冷却限制；
+//! - 心跳与看门狗（§6.4）：`kind=activity` 只记时刻不弹气泡；仍在 working
+//!   且距上次心跳超过阈值（默认 5 分钟）⇒ 弹一次「好像卡住了」，每轮最多一次；
 //! - 只读事件文件里的枚举与 ID，不碰任何正文（隐私红线）。
 
 #![allow(unused_imports)]
@@ -108,6 +110,12 @@ fn handle_event(app: &mut App, txt: &str, now: i64) {
         kind, session, cwd, age_ms
     ));
 
+    // 心跳事件（PreToolUse）：只记时刻，不弹气泡、不占节流额度
+    if kind == "activity" {
+        app.evt_activity_at = now;
+        return;
+    }
+
     let (pose, line, tray_title, flags): (&str, &str, &str, u32) = match kind {
         "awaiting_approval" => (
             "waiting",
@@ -120,6 +128,12 @@ fn handle_event(app: &mut App, txt: &str, now: i64) {
         "completed" => ("success", "任务完成啦 ✅", "鲸鱼娘 · 任务完成", NIIF_INFO.0),
         _ => return, // 未知 kind：忽略
     };
+    // 明确事件 = 心跳链中断：清零计时；终态事件（完成/失败/中断）= 本轮结束，
+    // 允许下一轮再次提示（待确认只是暂停，不重置「每轮最多一次」）
+    app.evt_activity_at = 0;
+    if matches!(kind, "completed" | "failed" | "interrupted") {
+        app.evt_stall_warned = false;
+    }
     if !notify_on() {
         return;
     }
@@ -158,6 +172,49 @@ fn handle_event(app: &mut App, txt: &str, now: i64) {
     app.st.touch();
 }
 
+/* ============================ 静默挂起看门狗（§6.4） ============================ */
+
+/// 距上次 PreToolUse 心跳超过这个时长且仍在 working ⇒ 提示「可能卡住」
+const STALL_MS: i64 = 5 * 60_000;
+
+/// 阈值可由 `WORKBUDDY_PET_STALL_MS` 覆盖（调试 / 隔离自测用）
+fn stall_ms() -> i64 {
+    std::env::var("WORKBUDDY_PET_STALL_MS")
+        .ok()
+        .and_then(|v| v.parse::<i64>().ok())
+        .filter(|v| *v > 0)
+        .unwrap_or(STALL_MS)
+}
+
+/// 每帧调用：仍在 working（DB 未判 stale）且本轮收到过心跳、超时未再收到
+/// ⇒ 弹一次「好像卡住了，要不要看一眼？⏳」（只提示可能卡住，不写失败）
+pub(crate) fn check_stalled(app: &mut App, now: i64) {
+    if app.evt_stall_warned || app.evt_activity_at <= 0 || app.status.working_active <= 0 {
+        return;
+    }
+    let limit = stall_ms();
+    let silent = now - app.evt_activity_at;
+    if silent < limit {
+        return;
+    }
+    app.evt_stall_warned = true;
+    logf(&format!(
+        "events: stalled 距上次活动 {}ms（阈值 {}ms），本轮提示一次",
+        silent, limit
+    ));
+    if !notify_on() {
+        return;
+    }
+    let line = "好像卡住了，要不要看一眼？⏳";
+    let title = "鲸鱼娘 · 可能卡住了";
+    set_bubble(app, line, now);
+    set_mood(app, "waiting", now + 3_000, true);
+    if toast_on() {
+        toast_tray(app.hwnd, "waiting", title, title, line, NIIF_WARNING.0);
+    }
+    app.st.touch();
+}
+
 /* ============================ 右键菜单集成项（S2.2） ============================ */
 
 /// 与 bridge 相同的 settings.json 定位（支持 WORKBUDDY_SETTINGS 覆盖，便于隔离测试）
@@ -179,14 +236,14 @@ fn is_ours_hook(h: &serde_json::Value) -> bool {
         .unwrap_or(false)
 }
 
-/// 4 个事件里已装本桥的个数；Err 为读/解析 settings.json 失败原因
+/// 5 个事件里已装本桥的个数；Err 为读/解析 settings.json 失败原因
 fn hook_installed_events() -> Result<usize, String> {
     let p = settings_path();
     let raw = std::fs::read_to_string(&p).map_err(|e| format!("读不到 settings.json（{e}）"))?;
     let v: serde_json::Value =
         serde_json::from_str(&raw).map_err(|e| format!("settings.json 解析失败（{e}）"))?;
     let mut n = 0usize;
-    for ev in ["Stop", "StopFailure", "Notification", "PermissionRequest"] {
+    for ev in ["Stop", "StopFailure", "Notification", "PermissionRequest", "PreToolUse"] {
         let ours = v
             .get("hooks")
             .and_then(|h| h.get(ev))
@@ -228,8 +285,8 @@ fn event_counts() -> (usize, usize) {
 pub(crate) fn hook_status_line() -> String {
     let (pending, archived) = event_counts();
     match hook_installed_events() {
-        Ok(0) => format!("Hook 未安装 0/4 · 待处理 {pending} · 已归档 {archived}"),
-        Ok(n) => format!("Hook 已装 {n}/4 · 待处理 {pending} · 已归档 {archived}"),
+        Ok(0) => format!("Hook 未安装 0/5 · 待处理 {pending} · 已归档 {archived}"),
+        Ok(n) => format!("Hook 已装 {n}/5 · 待处理 {pending} · 已归档 {archived}"),
         Err(e) => format!("{e}；待处理 {pending} · 已归档 {archived}"),
     }
 }

@@ -120,6 +120,9 @@ pub(crate) fn tick(app: &mut App, now: i64) {
         spawn_particles(app, 12, 1, 1);
         set_mood(app, "success", now + 3_000, true); // 原版 STATE_HOLD success 3000
         say(app, "work", "success", now);
+        // 本轮结束：清心跳与看门狗标记（§6.4）
+        app.evt_activity_at = 0;
+        app.evt_stall_warned = false;
         app.st.touch();
     }
     if app.status.working_active > 0 && app.prev_working == 0 {
@@ -128,9 +131,12 @@ pub(crate) fn tick(app: &mut App, now: i64) {
         burst(app, 0x1f4ac, now); // 原版 tool/thinking 状态变化 burst("…")
         set_mood(app, "running", now + 2_000, true);
         say(app, "work", "start", now);
+        app.evt_stall_warned = false; // 新一轮：允许再次提示
         app.st.touch();
     }
     app.prev_working = app.status.working_active;
+    // 静默挂起看门狗（§6.4）：仍在 working 且心跳超时 ⇒ 本轮提示一次
+    check_stalled(app, now);
 
     /* ---- 关键词感知：拿活跃会话标题当输入 ---- */
     if app.st.settings.keywords
@@ -266,7 +272,8 @@ pub(crate) fn tick(app: &mut App, now: i64) {
     let eff = if app.dragging && app.moved {
         "pick-up".to_string()
     } else if let Some((p, until, _)) = &app.mood {
-        if *until > now && (!busy || p == "work-pat" || p == "work-ram") {
+        // waiting（待确认 / 可能卡住）在 working 状态下也要能盖过 tool 姿势
+        if *until > now && (!busy || p == "work-pat" || p == "work-ram" || p == "waiting") {
             (*p).clone()
         } else {
             app.pose.clone()
