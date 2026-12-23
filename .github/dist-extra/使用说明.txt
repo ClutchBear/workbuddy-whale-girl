@@ -16,6 +16,7 @@ WorkBuddy 鲸鱼娘桌宠 · Windows 版
 文件夹里有什么
 --------------
   wb-pet.exe              主程序
+  wb-pet-bridge.exe       Hook 通知桥（可选，见下方「Agent 通知」）
   assets\                 立绘 92 张（.webp）+ emoji 236 张（emoji\*.png）
   whale-state.json        成长数值存档（首次运行自动生成）
   workbuddy-pet.log       日志（每次启动重写，排查问题用）
@@ -48,6 +49,20 @@ A: 直接替换 assets\ 里的 .webp 文件即可，不用重新编译。
 
 Q: 存档在哪？想备份或重置？
 A: 同目录的 whale-state.json。删掉即重置（会在下次启动时重新生成）。
+
+
+Agent 通知（可选）
+------------------
+在本目录打开终端执行：
+  .\wb-pet-bridge.exe --install-hook     安装（自动备份 settings.json）
+  .\wb-pet-bridge.exe --hook-status      查看状态
+  .\wb-pet-bridge.exe --test-notify      写测试事件（应 1 秒内弹气泡）
+  .\wb-pet-bridge.exe --uninstall-hook   卸载（只删本桥条目）
+安装后任务完成 / 失败 / 中断 / 待确认会弹气泡 + 托盘通知。
+只静音不卸载：设环境变量 WORKBUDDY_PET_NOTIFY=0（关气泡）或
+WORKBUDDY_PET_TOAST=0（关托盘通知），重启桌宠生效。
+隐私：桥只写事件类型与截短的会话 ID / 目录名，不读写任何对话正文。
+完整说明见 README「五、Agent 通知」。
 
 
 系统要求

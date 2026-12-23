@@ -4,7 +4,7 @@
 
 WorkBuddy 桌宠「小鲸鱼娘」的 **非官方 Rust 原生移植版**，逐项对齐原版 Web 桌宠（[dsh-whale-musume](https://github.com/Sutera-Diffusus/dsh-whale-musume)）的动画、交互与玩法，但不依赖 WebView2 / 浏览器 / 任何运行时——一个约 2 MB 的单文件 exe + 一目录 WEBP 立绘。
 
-> **与上游的关系**：本项目由第三方（ClutchBear）独立开发，**非上游官方发布，与 dsh-whale-musume 作者无隶属关系**。「鲸鱼娘」为上游自创角色名，本项目沿用仅为说明移植来源。项目名、图标、立绘均取自上游（MIT），完整归属见 [第七节](#七许可与致谢)。
+> **与上游的关系**：本项目由第三方（ClutchBear）独立开发，**非上游官方发布，与 dsh-whale-musume 作者无隶属关系**。「鲸鱼娘」为上游自创角色名，本项目沿用仅为说明移植来源。项目名、图标、立绘均取自上游（MIT），完整归属见 [第八节](#八许可与致谢)。
 
 - 技术栈：Rust + Win32 GDI（`UpdateLayeredWindow` 逐像素透明分层窗口）+ SQLite 直读
 - 平台：Windows 10/11（x64），自动适配 DPI（Per-Monitor V2）
@@ -71,6 +71,11 @@ WorkBuddy 桌宠「小鲸鱼娘」的 **非官方 Rust 原生移植版**，逐�
 - 列表页标题栏 sticky 置顶，滚动内容从其下方穿过；「返回」回上一级
 - exe 内嵌 idle-cute 立绘图标（`tools/pet.ico`，五档尺寸）
 
+### 5. Agent 通知（可选）
+- 配合 `wb-pet-bridge.exe` 监听 WorkBuddy Hook：任务**完成 / 失败 / 中断 / 待确认**时弹气泡 + 切对应立绘 + 系统托盘通知（实测事件写入到气泡 96~245ms）
+- 不装 bridge 时宠物照旧运行（原有 DB 轮询仍在，只是没有事件级实时提醒）
+- 安装 / 卸载 / 静音开关与隐私边界见 [第五节 · Agent 通知](#五agent-通知)
+
 ---
 
 ## 二、环境创建
@@ -94,6 +99,9 @@ cd workbuddy-whale-musume
 | `WORKBUDDY_PET_STATE` | exe 同目录 `whale-state.json` | 成长数值存档位置 |
 | `WORKBUDDY_PET_THEME` | 跟随系统深浅色 | 宠物页主题：`light` / `dark` |
 | `WORKBUDDY_PET_TRACE` | 关 | 设为 `1` 打开详细日志（排查问题用） |
+| `WORKBUDDY_PET_NOTIFY` | 开 | 设为 `0` 关闭 Hook 事件气泡与立绘切换（事件仍会被消费归档），见[第五节](#五agent-通知) |
+| `WORKBUDDY_PET_TOAST` | 开 | 设为 `0` 关闭系统托盘通知（保留宠物气泡） |
+| `WORKBUDDY_PET_EVENTS` | `%LOCALAPPDATA%\wb-pet\events` | 事件目录（bridge 写、桌宠读；调试 / 隔离自测用） |
 
 ---
 
@@ -110,11 +118,13 @@ exe 要求 `assets/` 在**自己所在目录**下：
 ```
 dist/
 ├── wb-pet.exe          ← 复制自 target\release\workbuddy-pet.exe
+├── wb-pet-bridge.exe   ← 复制自 target\release\wb-pet-bridge.exe（可选，Agent 通知桥）
 └── assets/             ← 仓库根 assets/ 全部内容 + assets/emoji/（Twemoji 头像）
 ```
 ```powershell
 New-Item -ItemType Directory -Force dist | Out-Null
 Copy-Item target\release\workbuddy-pet.exe dist\wb-pet.exe
+Copy-Item target\release\wb-pet-bridge.exe dist\wb-pet-bridge.exe
 Copy-Item -Recurse -Force assets dist\assets
 ```
 > **为什么叫 `wb-pet.exe`**：WorkBuddy 主程序会按进程名 `workbuddy-pet.exe` 定期强杀同名进程；改名后即可共存。
@@ -153,6 +163,7 @@ git push origin v0.3.0
 ```
 workbuddy-whale-musume-v0.3.0-win64.zip
 ├── wb-pet.exe
+├── wb-pet-bridge.exe            (Hook 通知桥，见第五节)
 ├── assets/                      (92 立绘 + 236 emoji)
 ├── 使用说明.txt
 ├── LICENSE / LICENSE-upstream / THIRD-PARTY-LICENSES.md
@@ -175,7 +186,80 @@ cd dist
 
 ---
 
-## 五、常见问题（FAQ）
+## 五、Agent 通知
+
+桌宠可以监听 WorkBuddy 的 Hook 事件，在任务结束 / 失败 / 中断 / 待确认时第一时间弹气泡 + 切对应立绘 + 弹系统托盘通知。
+
+链路：`WorkBuddy Hook → wb-pet-bridge.exe 写事件文件 → 桌宠每 250ms 扫描并消费`。**不装 bridge 时桌宠照旧运行**（原有 DB 轮询仍在，只是没有事件级实时提醒）。
+
+### 1. 安装
+
+把 `wb-pet-bridge.exe` 与 `wb-pet.exe` 放同一目录（发布 zip 已带），在该目录打开终端：
+
+```powershell
+.\wb-pet-bridge.exe --install-hook
+```
+
+- 往 `%USERPROFILE%\.workbuddy\settings.json` 的 `hooks` 追加 4 个事件：`Stop`、`StopFailure`、`Notification`、`PermissionRequest`；command 为 `"<本目录>\wb-pet-bridge.exe" --source wb-pet --event <事件>`，timeout 8s。
+- 改写前自动备份为 `settings.json.wb-pet-bak-<yyyymmdd-hhmmss>`；按 command 中的 `wb-pet-bridge` / `--source wb-pet` 标记判断是否已装，**重复运行幂等**，不会重复添加。
+- **与其它 hook 共存**：同一事件下 AgentBro 等工具的条目原样保留、各占一组，互不影响；卸载只删本桥标记的条目。
+- 改完 hook 后建议重启一次 WorkBuddy（或新开窗口）让配置生效。
+
+### 2. 事件 → 表现
+
+| Hook 事件 | 条件 | 立绘 | 气泡文案 |
+|---|---|---|---|
+| `Stop` | `stop_reason=completed`（或缺省） | `success` | 任务完成啦 ✅ |
+| `Stop` | `stop_reason=cancelled` 或其他非空值 | `meme-shock` | 任务中断了… |
+| `StopFailure` | — | `failure` | 哎呀，任务失败了 ❌ |
+| `PermissionRequest` | — | `waiting` | 需要你确认一下 ⚠️ |
+| `Notification` | 仅 `permission_prompt` | `waiting` | 需要你确认一下 ⚠️ |
+| `Notification` | `idle_prompt` 等 | 忽略 | — |
+
+- **节流**：全局 2 秒下限；完成 / 中断 10 秒冷却；同一会话 30 秒内合并；审批 / 失败不受完成冷却限制。
+- **实测限制**：断网或模型无响应时 WorkBuddy 不会发出任何 Hook 事件，此时不会有提醒（`StopFailure` 仅在宿主明确报错时触发）；静默挂起看门狗尚未实现。
+
+### 3. 关闭与卸载（三条路径）
+
+**① 只想静音，不卸 hook** —— 设环境变量后重启桌宠：
+
+| 变量 | 效果 |
+|---|---|
+| `WORKBUDDY_PET_NOTIFY=0` | 关掉事件气泡与立绘切换（事件仍被消费并归档到 `processed\`） |
+| `WORKBUDDY_PET_TOAST=0` | 只关系统托盘通知，保留宠物气泡 |
+| 两个都设 `0` | 完全静默 |
+
+**② 彻底卸载 hook**：
+
+```powershell
+.\wb-pet-bridge.exe --uninstall-hook
+```
+
+只删 command 含 `wb-pet-bridge` 或 `--source wb-pet` 的条目，其余 hook 不动；改写前同样自动备份。实测卸载后 `settings.json` 与安装前 JSON 完全相等。
+
+**③ 应急还原**：用 `settings.json.wb-pet-bak-*` 备份覆盖回去，或手动删除 4 个事件下含 `wb-pet-bridge` 的 hook 组。
+
+### 4. 诊断与测试
+
+```powershell
+.\wb-pet-bridge.exe --hook-status   # 各事件 hook 条数（含本桥几条）、事件目录待处理/已归档数、最近 5 条事件
+.\wb-pet-bridge.exe --test-notify   # 写一条测试事件；桌宠应在 1 秒内弹「任务完成啦 ✅」
+```
+
+- 事件目录：`%LOCALAPPDATA%\wb-pet\events\`（消费后移入 `processed\`，保留最近 50 条）
+- bridge 日志：`%LOCALAPPDATA%\wb-pet\wb-pet-bridge.log`（每行 `event=... kind=... -> 文件名`）
+- 桌宠日志：exe 同目录 `workbuddy-pet.log` 的 `events:` 行，`age_ms` 为事件写入到处理的耗时
+- 排查「点了允许但没气泡」：先看 `wb-pet-bridge.log` 有无 `event=PermissionRequest` 行；没有就是宿主没调用该 hook（例如「AI 安全防护」的内容拦截弹窗不触发 `PermissionRequest`）
+
+### 5. 隐私边界
+
+`wb-pet-bridge.exe` 只读取 Hook stdin JSON 里的枚举与 ID。事件文件仅含：`v`、`id`、`event`、`ts`、`session_id`（截前 16 位）、`cwd_name`（路径末级目录名，≤40 字）、`kind`，以及 `PermissionRequest` 时的 `tool`（工具名，≤32 字）。
+
+**不读取、不落盘**：`transcript_path`、`last_assistant_message`、`message`、`prompt`、`tool_input`（含 `command` / `description`）、`error_message` 等任何正文。事件文件只写在本机 `%LOCALAPPDATA%` 下，不上传网络；bridge 恒以退出码 0 结束、stdout 为空，不干预宿主对 hook 结果的判断。
+
+---
+
+## 六、常见问题（FAQ）
 
 **Q：一定要自己装 Rust 编译吗？**
 不用。到 [Releases](https://github.com/ClutchBear/workbuddy-whale-musume/releases) 下载现成的 zip，解压双击即可，见[开头的下载说明](#直接下载免编译)。
@@ -204,22 +288,28 @@ Windows 图标缓存，换个目录看或重启资源管理器即可。
 **Q8：怎么彻底退出？**
 右键菜单「退出」，或点过窗口后按 ESC。
 
+**Q9：Agent 通知怎么装 / 怎么关？**
+装：`.\wb-pet-bridge.exe --install-hook`；静音：设 `WORKBUDDY_PET_NOTIFY=0` 或 `WORKBUDDY_PET_TOAST=0`；卸载：`.\wb-pet-bridge.exe --uninstall-hook`。详见[第五节 · Agent 通知](#五agent-通知)。
+
 ---
 
-## 六、代码结构
+## 七、代码结构
 
 ```
 src/
 ├── main.rs         # 只做装配：crate 属性 + mod 声明 + fn main()
+├── bin/
+│   └── bridge.rs   # wb-pet-bridge：Hook stdin → 事件文件；--install-hook / --uninstall-hook / --hook-status / --test-notify
 ├── log.rs          # 日志（写 exe 同目录 workbuddy-pet.log）
 ├── platform/       # 平台原语（Win32），**不认识 App**
 │   ├── mod.rs      #   时间 / 显示器工作区 / 默认落点
 │   ├── menu.rs     #   右键菜单与菜单项 id（M_*）
-│   └── tray.rs     #   托盘图标（添加 / 更新 / 移除 / HICON 生成）
+│   └── tray.rs     #   托盘图标（添加 / 更新 / 移除 / HICON 生成 / NIF_INFO 通知气泡）
 ├── app/            # 应用层（App 定义在 mod.rs）
 │   ├── mod.rs      #   App 结构体、消息常量、全局槽、子模块装配
 │   ├── boot.rs     #   单实例 / 建窗 / 起线程 / 开场与跨日
 │   ├── sample.rs   #   WorkBuddy 会话库只读采样
+│   ├── notify.rs   #   Hook 事件轮询 → 气泡 / 立绘 / 托盘通知（节流、归档）
 │   ├── speech.rs   #   气泡打字机 / 台词挑选 / 姿势与情绪
 │   ├── events.rs   #   事件 → 成长值 / 任务 / 成就 / 主动行为
 │   ├── fx.rs       #   粒子与头顶大表情
@@ -246,7 +336,7 @@ examples/           # gen_icon.rs（ico 生成）、alpha_check.rs（alpha 通�
 `app.anim.pose`）。收益是：改气泡动画时，`speech.rs` / `paint.rs` 里的函数
 不再和拖拽惯性、成就计算挤在同一个 2531 行文件里。
 
-## 七、许可与致谢
+## 八、许可与致谢
 
 本项目以 **MIT 许可**发布，见 [`LICENSE`](LICENSE)。这是一个**非官方移植版**，与上游作者无隶属关系。
 
