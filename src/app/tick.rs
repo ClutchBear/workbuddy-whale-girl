@@ -74,6 +74,11 @@ pub(crate) fn tick(app: &mut App, now: i64) {
     }
 
     /* ---- 状态机 ---- */
+    // 上一帧 working 全是每日任务、这一帧归零 ⇒ 每日任务刚完成：不弹提示
+    let daily_done = app.prev_working > 0
+        && app.status.working_active == 0
+        && app.status.db_ok
+        && app.prev_working_daily >= app.prev_working;
     let sig = Signals {
         pet_disabled: !app.st.settings.pet,
         error: !app.status.db_ok,
@@ -92,7 +97,7 @@ pub(crate) fn tick(app: &mut App, now: i64) {
         app.prev.since = c.since;
         app.stuck_since = now;
         app.mood = None;
-        if !c.line.is_empty() {
+        if !c.line.is_empty() && !daily_done {
             set_bubble(app, &c.line, now);
         }
         let mut pose = c.pose.unwrap_or("idle-cute").to_string();
@@ -112,14 +117,23 @@ pub(crate) fn tick(app: &mut App, now: i64) {
 
     /* ---- 工作完成 / 开始 ---- */
     if app.prev_working > 0 && app.status.working_active == 0 && app.status.db_ok {
-        app.st.usage.successes += 1;
-        apply_event(app, Event::Success, now, None);
-        push_quest(app, "success", 1, now);
-        // 原版 success 状态变化：burst("★") + spawnParticles(12)
-        burst(app, 0x2b50, now);
-        spawn_particles(app, 12, 1, 1);
-        set_mood(app, "success", now + 3_000, true); // 原版 STATE_HOLD success 3000
-        say(app, "work", "success", now);
+        if daily_done {
+            // 每日任务（后台自动化 / cwd 末级「每日任务」）不打扰：跳过头顶气泡与庆祝
+            logf(&format!(
+                "events: 每日任务完成（{} 个会话），跳过提示",
+                app.prev_working
+            ));
+        } else {
+            logf(&format!("events: 工作完成（{} 个会话），已提示", app.prev_working));
+            app.st.usage.successes += 1;
+            apply_event(app, Event::Success, now, None);
+            push_quest(app, "success", 1, now);
+            // 原版 success 状态变化：burst("★") + spawnParticles(12)
+            burst(app, 0x2b50, now);
+            spawn_particles(app, 12, 1, 1);
+            set_mood(app, "success", now + 3_000, true); // 原版 STATE_HOLD success 3000
+            say(app, "work", "success", now);
+        }
         // 本轮结束：清心跳与看门狗标记（§6.4）
         app.evt_activity_at = 0;
         app.evt_stall_warned = false;
@@ -135,6 +149,7 @@ pub(crate) fn tick(app: &mut App, now: i64) {
         app.st.touch();
     }
     app.prev_working = app.status.working_active;
+    app.prev_working_daily = app.status.working_daily;
     // 静默挂起看门狗（§6.4）：仍在 working 且心跳超时 ⇒ 本轮提示一次
     check_stalled(app, now);
 

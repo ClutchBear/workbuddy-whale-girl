@@ -7,6 +7,8 @@ use super::*;
 #[derive(Clone, Default)]
 pub(crate) struct Status {
     pub(crate) working: i32,
+    /// status='working' 中属于每日任务（后台自动化 / cwd 末级「每日任务」）的会话数
+    pub(crate) working_daily: i32,
     pub(crate) working_active: i32,
     pub(crate) total: i32,
     pub(crate) title: String,
@@ -49,6 +51,22 @@ pub(crate) fn sample() -> Status {
             if let Ok(Some(r)) = rows.next() {
                 st.working = r.get::<_, i32>(0).unwrap_or(0);
                 st.latest = r.get::<_, i64>(1).unwrap_or(0);
+            }
+        }
+    }
+    // 每日任务会话计数：完成时按「本轮全是每日任务」跳过气泡/庆祝提示
+    if let Ok(mut q) = con.prepare(
+        "SELECT COALESCE(cwd,''), COALESCE(is_background_automation,0) FROM sessions \
+         WHERE deleted_at IS NULL AND status='working'",
+    ) {
+        if let Ok(mut rows) = q.query([]) {
+            while let Ok(Some(r)) = rows.next() {
+                let c: String = r.get::<_, String>(0).unwrap_or_default();
+                let bg: i64 = r.get::<_, i64>(1).unwrap_or(0);
+                let leaf = c.trim_end_matches(['\\', '/']).rsplit(['\\', '/']).next().unwrap_or("");
+                if bg != 0 || leaf == "每日任务" {
+                    st.working_daily += 1;
+                }
             }
         }
     }

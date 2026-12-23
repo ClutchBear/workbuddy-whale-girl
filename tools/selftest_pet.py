@@ -36,16 +36,17 @@ def make_db(rows):
     con = sqlite3.connect(DB)
     con.execute(
         "CREATE TABLE sessions (id TEXT, status TEXT, deleted_at INTEGER,"
-        " updated_at INTEGER, title TEXT, cwd TEXT)"
+        " updated_at INTEGER, title TEXT, cwd TEXT, is_background_automation INTEGER)"
     )
     now = now_ms()
     for row in rows:
         sid, status, deleted, delta = row[:4]
         title = row[5 - 1] if len(row) > 4 else ""
         cwd = row[5] if len(row) > 5 else ""
+        bg = row[6] if len(row) > 6 else 0
         con.execute(
-            "INSERT INTO sessions VALUES (?,?,?,?,?,?)",
-            (sid, status, None if deleted is None else now + deleted, now + delta, title, cwd),
+            "INSERT INTO sessions VALUES (?,?,?,?,?,?,?)",
+            (sid, status, None if deleted is None else now + deleted, now + delta, title, cwd, bg),
         )
     con.commit()
     con.close()
@@ -120,6 +121,18 @@ def main():
 
     step("⑥ 重建库，回到 working → 期望恢复 working（标题取 cwd 末段）",
          [("c", "working", None, -500, "", ROOT)], 5)
+
+    # ⑦⑧ 每日任务（后台自动化 / cwd 末级「每日任务」）完成：状态机不弹气泡、不庆祝
+    step("⑦ 每日任务 working（is_background_automation=1）",
+         [("t", "working", None, -500, "每日任务·测试", r"D:\workbuddy\space\每日任务", 1)], 4)
+    step("⑧ 每日任务完成 → 期望日志出现「每日任务完成（1 个会话），跳过提示」",
+         [("t", "completed", None, -100, "每日任务·测试", r"D:\workbuddy\space\每日任务", 1)], 4)
+
+    # ⑨ 对照：普通会话完成应走「已提示」分支
+    step("⑨ 普通会话 working",
+         [("u", "working", None, -500, "普通任务", r"D:\workbuddy\space", 0)], 4)
+    step("⑩ 普通会话完成 → 期望日志出现「工作完成（1 个会话），已提示」",
+         [("u", "completed", None, -100, "普通任务", r"D:\workbuddy\space", 0)], 4)
 
     print("\n================ 日志 ================")
     with open(LOG, encoding="utf-8", errors="replace") as f:

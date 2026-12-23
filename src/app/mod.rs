@@ -105,6 +105,8 @@ pub(crate) struct App {
 
     status: Status,
     prev_working: i32,
+    /// 上一帧 working 会话里每日任务的个数（与 prev_working 相等 ⇒ 刚结束的全是每日任务）
+    prev_working_daily: i32,
     prev: core::PrevState,
     state_name: &'static str,
 
