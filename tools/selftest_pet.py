@@ -32,26 +32,28 @@ def kill():
 
 
 def make_db(rows):
-    """rows: [(id, status, deleted_at, updated_at_delta_ms, title, cwd)]"""
-    for f in (DB, DB + "-wal", DB + "-shm"):
-        if os.path.exists(f):
-            os.remove(f)
-    con = sqlite3.connect(DB)
+    """rows: [(id, status, deleted_at, updated_at_delta_ms, title, cwd)]
+
+    原地事务更新，不删除 DB 文件：删文件重建会留下「文件已建、表还没建」的空窗，
+    采样线程读到空库会误判成全部完成，把上一轮状态清零。
+    """
+    con = sqlite3.connect(DB, timeout=5)
     con.execute(
-        "CREATE TABLE sessions (id TEXT, status TEXT, deleted_at INTEGER,"
+        "CREATE TABLE IF NOT EXISTS sessions (id TEXT, status TEXT, deleted_at INTEGER,"
         " updated_at INTEGER, title TEXT, cwd TEXT, is_background_automation INTEGER)"
     )
     now = now_ms()
-    for row in rows:
-        sid, status, deleted, delta = row[:4]
-        title = row[5 - 1] if len(row) > 4 else ""
-        cwd = row[5] if len(row) > 5 else ""
-        bg = row[6] if len(row) > 6 else 0
-        con.execute(
-            "INSERT INTO sessions VALUES (?,?,?,?,?,?,?)",
-            (sid, status, None if deleted is None else now + deleted, now + delta, title, cwd, bg),
-        )
-    con.commit()
+    with con:
+        con.execute("DELETE FROM sessions")
+        for row in rows:
+            sid, status, deleted, delta = row[:4]
+            title = row[5 - 1] if len(row) > 4 else ""
+            cwd = row[5] if len(row) > 5 else ""
+            bg = row[6] if len(row) > 6 else 0
+            con.execute(
+                "INSERT INTO sessions VALUES (?,?,?,?,?,?,?)",
+                (sid, status, None if deleted is None else now + deleted, now + delta, title, cwd, bg),
+            )
     con.close()
 
 
@@ -254,6 +256,35 @@ def main():
     print("⑯b 期望「工作完成（1 个会话），已提示」 ->",
           "OK" if "工作完成（1 个会话），已提示" in tail else "MISSING")
     print("⑯c 不应误判成每日任务 ->", "OK" if "每日任务完成" not in tail else "BAD")
+
+    # ⑲⑳ 每日任务独立动作：其他会话在工作时，每日任务开始/完成也要有动作
+    print("\n--- ⑲ 普通会话工作中，每日任务开始 → 应补开工动作 ---")
+    make_db([
+        ("t2-real_task", "working", None, -500, "普通任务", ROOT, 0),
+    ])
+    time.sleep(4)
+    p5 = len(log_text())
+    make_db([
+        ("t2-real_task", "working", None, -500, "普通任务", ROOT, 0),
+        ("d3-daily_job", "working", None, -500, "每日任务·测试", ROOT + r"\每日任务", 1),
+    ])
+    time.sleep(5)
+    tail = log_text()[p5:]
+    print("⑲ 期望「每日任务开始（1 个），补开工动作」 ->",
+          "OK" if "每日任务开始（1 个），补开工动作" in tail else "MISSING")
+
+    print("\n--- ⑳ 每日任务完成（普通会话仍在工作）→ 应播放完成动作且不弹工作完成 ---")
+    p6 = len(log_text())
+    make_db([
+        ("t2-real_task", "working", None, -500, "普通任务", ROOT, 0),
+        ("d3-daily_job", "completed", None, -100, "每日任务·测试", ROOT + r"\每日任务", 1),
+    ])
+    time.sleep(5)
+    tail = log_text()[p6:]
+    print("⑳a 期望「每日任务完成（1 个会话），播放完成动作」 ->",
+          "OK" if "每日任务完成（1 个会话），播放完成动作" in tail else "MISSING")
+    print("⑳b 不应出现「工作完成」 ->", "OK" if "工作完成" not in tail else "BAD")
+    print("⑳c 期望看到成功立绘 mood=success ->", "OK" if "mood=success@" in tail else "MISSING")
 
     # ⑰⑱ 日志轮转（旧文件改名 .old.log + 新建同名 .log）：新出现的 .old.log 不能
     # 把历史里的等待行重放成假警报；轮转后的新文件仍要能侦测

@@ -94,7 +94,7 @@
 | `app/interact.rs` | 265 | 点击吉祥物 `on_click_mascot`（分区 / 连击 / 庆祝）、`feed` / `poke` / `praise`、键盘 `on_key`、文本编辑 `commit_edit`、菜单命令 `on_command`、`bridge_cmd` | 菜单 id 到行为的唯一映射处；`bridge_cmd` 用 `CREATE_NO_WINDOW` 调同目录 bridge |
 | `app/pointer.rs` | 204 | 点击命中区分发 `on_click_point`（设置页开关/输入框/页面跳转）、窗口显隐 `toggle_visible`、位置存档 `save_pos`、天气测试线程 | 设置页新增开关要**同时**改 `render.rs` 的列表与这里的 `match`，缺一处点了没反应 |
 | `app/game.rs` | 61 | 小游戏结算 `finish_game`（入口已移除，保留备用） | 无 UI 入口；`Page::Game` 已标 `dead_code` |
-| `app/tick.rs` | 391 | 主循环 `tick`：气泡/粒子/情绪到期、状态机推进、工作开始/完成、待机大动作、主动关怀、天气定时、自动存档 | 33ms 一帧；只做轻量活，重活（网络/解码）甩后台线程；每日任务完成（上一帧 working 全是每日任务且归零 → `daily_done`）时不弹气泡、不庆祝，只清心跳；待确认期间（`evt_perm_since>0`）跳过状态机/完成/闲聊气泡 |
+| `app/tick.rs` | 423 | 主循环 `tick`：气泡/粒子/情绪到期、状态机推进、工作开始/完成、待机大动作、主动关怀、天气定时、自动存档 | 33ms 一帧；只做轻量活，重活（网络/解码）甩后台线程；每日任务按活跃数独立检测开始/完成（`daily_started`/`daily_finished`）：开始补开工气泡 + 💬 + `running` 心情（其他会话工作时也触发），完成播 `success` 立绘 3 秒 + ⭐ + 粒子但不弹气泡不弹托盘；全轮都是每日任务时（`daily_done`）不弹「工作完成」气泡；`success`/`waiting`/`work-pat`/`work-ram` 心情可在 `tool` 状态盖过工作姿势；临时心情生效时不触发待机随机大动作；待确认期间（`evt_perm_since>0`）跳过状态机/完成/闲聊气泡 |
 | `app/paint.rs` | 263 | `redraw`：按 `Page` 分派绘制、`present`（`UpdateLayeredWindow`）、`is_light`、`max_scroll` | 列表页固定浅色主题，宠物页跟随系统深浅色；重绘时重建 `hits` |
 | `app/physics.rs` | 108 | 拖拽速度采样 `velocity`、惯性步进 `step_inertia`、松手回弹 `apply_release`、缓动函数 | 拖拽位移只记非零 delta（松手瞬间系统会补同位置 move） |
 | `app/wndproc.rs` | 377 | 窗口过程：重入守卫 `wnd_proc`、消息分发 `wnd_proc_dispatch` / `wnd_proc_locked`、`show_menu_and_dispatch` | 任何 `on_command` / 模态菜单相关改动必读 §3.2 与铁律 8、9 |
@@ -117,7 +117,7 @@
 | 文件 | 行数 | 唯一职责 | 关键约束 |
 |---|---:|---|---|
 | `tools/selftest_bridge.py` | 412 | bridge 离线自测：喂 JSON / 畸形输入 / 隔离副本装卸 hook（**258 项断言**） | 隔离目录 `%LOCALAPPDATA%\wb-pet\selftest\`，经 `WORKBUDDY_PET_EVENTS` / `WORKBUDDY_SETTINGS` 注入，不碰真实配置，跑完清理 |
-| `tools/selftest_pet.py` | 281 | 隔离自测：假库驱动 idle / working / stale / error 四态 + 每日任务静默 + 待审批日志（含气泡常驻 / 托盘重弹 ⑪b⑪c）+ 多任务心跳判活 / 幽灵行（⑬~⑯）+ 日志轮转不重放（⑰⑱） | 需停掉真实实例（单实例互斥体）；事件目录也隔离到 `_selftest/events`；夹具在 `_selftest/` |
+| `tools/selftest_pet.py` | 314 | 隔离自测：假库驱动 idle / working / stale / error 四态 + 每日任务静默 + 每日任务独立动作（⑲ 其他会话工作中开始 / ⑳ 其他会话工作中完成）+ 待审批日志（含气泡常驻 / 托盘重弹 ⑪b⑪c）+ 多任务心跳判活 / 幽灵行（⑬~⑯）+ 日志轮转不重放（⑰⑱） | 需停掉真实实例（单实例互斥体）；事件目录也隔离到 `_selftest/events`；夹具在 `_selftest/`；`make_db` 原地事务更新（不删库文件，避免采样线程读到空库误判完成） |
 | `tools/interact_test.py` | 189 | 真机交互测试：合成鼠标/键盘事件走系统输入队列（右键弹菜单、左键刷新、ESC 退出） | **不用** `SendMessage` 走后门，必须 `mouse_event` / `keybd_event` |
 | `tools/menu_stability_test.py` | 171 | 右键菜单稳定性：连点 5 次都要弹出 `#32768` | 用 `WindowFromPoint` 选点 + 点击前二次确认（旧 `WM_NCHITTEST` 判据已过时） |
 | `tools/make_icon.py` | 159 | 纯标准库绘制 512px 超采样 icon → 多档 ICO | 无 Pillow 依赖 |
