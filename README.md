@@ -377,7 +377,7 @@ examples/           # gen_icon.rs（ico 生成）、alpha_check.rs（alpha 通�
 
 | 复用什么 | 位置 |
 |---|---|
-| 全套立绘（92 张 WEBP，字节级同源） | `assets/*.webp`、`_selftest/assets/*.webp`（自测夹具）、`dist/assets/*`（运行时副本，不入库） |
+| 全套立绘（92 张 WEBP，字节级同源） | `assets/*.webp`（唯一来源）、`dist/assets/*`（运行时副本，不入库）；自测夹具 `_selftest/assets/*.webp` 每次跑自测时从根 `assets/` 复制（不入库） |
 | 预览截图（`preview.png` 实拍自本项目运行画面，画面中的立绘版权归上游） | `preview.png` |
 | 任务 / 成就 / 称号 / 台词数据（由 `tools/gen-data.mjs` 从上游 `whale-moe-core.js` 原样导出） | `src/data.rs`（文件头已标注上游仓库地址） |
 | 状态机语义与交互设计（Rust 重实现） | `src/core.rs` |

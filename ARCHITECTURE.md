@@ -117,7 +117,7 @@
 | 文件 | 行数 | 唯一职责 | 关键约束 |
 |---|---:|---|---|
 | `tools/selftest_bridge.py` | 412 | bridge 离线自测：喂 JSON / 畸形输入 / 隔离副本装卸 hook（**258 项断言**） | 隔离目录 `%LOCALAPPDATA%\wb-pet\selftest\`，经 `WORKBUDDY_PET_EVENTS` / `WORKBUDDY_SETTINGS` 注入，不碰真实配置，跑完清理 |
-| `tools/selftest_pet.py` | 346 | 隔离自测：假库驱动 idle / working / stale / error 四态 + 每日任务完全不影响（⑦⑧ 只有每日任务时保持空闲无日志；⑲⑳ 其他会话工作时每日任务开始/完成不触发任何动作）+ 待审批日志（含气泡常驻 / 托盘重弹 ⑪b⑪c）+ 多任务心跳判活 / 幽灵行（⑬~⑯）+ 日志轮转不重放（⑰⑱） | 需停掉真实实例（单实例互斥体）；事件目录也隔离到 `_selftest/events`；夹具在 `_selftest/`；`make_db` 原地事务更新（不删库文件，避免采样线程读到空库误判完成） |
+| `tools/selftest_pet.py` | 344 | 隔离自测：假库驱动 idle / working / stale / error 四态 + 每日任务完全不影响（⑦⑧ 只有每日任务时保持空闲无日志；⑲⑳ 其他会话工作时每日任务开始/完成不触发任何动作）+ 待审批日志（含气泡常驻 / 托盘重弹 ⑪b⑪c）+ 多任务心跳判活 / 幽灵行（⑬~⑯）+ 日志轮转不重放（⑰⑱） | 需停掉真实实例（单实例互斥体）；事件目录也隔离到 `_selftest/events`；夹具每次从根 `assets/` 复制到 `_selftest/assets/`；`make_db` 原地事务更新（不删库文件，避免采样线程读到空库误判完成） |
 | `tools/interact_test.py` | 189 | 真机交互测试：合成鼠标/键盘事件走系统输入队列（右键弹菜单、左键刷新、ESC 退出） | **不用** `SendMessage` 走后门，必须 `mouse_event` / `keybd_event` |
 | `tools/menu_stability_test.py` | 171 | 右键菜单稳定性：连点 5 次都要弹出 `#32768` | 用 `WindowFromPoint` 选点 + 点击前二次确认（旧 `WM_NCHITTEST` 判据已过时） |
 | `tools/make_icon.py` | 159 | 纯标准库绘制 512px 超采样 icon → 多档 ICO | 无 Pillow 依赖 |
@@ -126,7 +126,7 @@
 | `tools/_patch1..4.py` | — | 历史遗留的一次性补丁脚本（写死旧路径 `D:\work\demo\...`） | **已失效，可删**；不要拿它当工具用 |
 | `examples/gen_icon.rs` | — | 从 `dist/assets/idle-cute.webp` 生成 `tools/pet.ico` | `cargo run --release --example gen_icon` |
 | `examples/alpha_check.rs` | — | 诊断立绘 alpha 通道 | 一次性诊断用 |
-| `_selftest/` | — | 自测夹具（3 张 webp，已入库）与自测运行目录（假库/exe/日志等产物不入库） | 不入发布包 |
+| `_selftest/` | — | 自测运行目录，整体不入库（假库/exe/日志/事件；夹具由自测脚本每次从根 `assets/` 复制） | 不入发布包 |
 | `.github/workflows/build.yml` | — | CI：编译 → 组装 dist → 冒烟 → 手写 zip → 核对 → artifact；tag 触发 Release | 维护须知 4 条写在文件头注释里（纯 ASCII、UTF8 写 GITHUB_ENV、zip 正斜杠等） |
 | `.github/dist-extra/` | — | 打进 zip 根目录的附加文件（`使用说明.txt`） | 整目录复制，避免中文文件名进 `run` 块正文 |
 
@@ -289,7 +289,7 @@ redraw() → Canvas::clear → 按 Page 分派绘制（draw_pet / draw_settings 
 | `SECURITY.md` | 数据与隐私边界、只读数据库、网络请求说明 |
 | `THIRD-PARTY-LICENSES.md` | 依赖许可清单 |
 | `tools/` | 自测脚本（`selftest_bridge.py` / `selftest_pet.py` / `interact_test.py` / `menu_stability_test.py`）、图标与数据生成 |
-| `_selftest/` | 自测夹具 |
+| `_selftest/` | 自测运行目录（不入库） |
 | `Obsidian · 技术笔记/AI工具/` | 外部设计文档：《workbuddy-whale-girl-Agent通知能力-设计清单 By WorkBuddy》《…实施待办清单 By WorkBuddy》（协议、抓包样本、验收记录，不在本仓库） |
 
 ---

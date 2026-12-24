@@ -93,27 +93,25 @@ def main():
 
     kill()
     time.sleep(1)
-    # 只清运行期产物；**不要** rmtree 整个 _selftest/ —— assets/ 里的三个立绘夹具
-    # 是入库文件（.gitignore 只排 *.exe / *.log / fake.db），删掉就得从 git 捞回来。
+    # _selftest/ 整体是运行期产物（.gitignore 已忽略）：每次重建 assets 夹具，统一从根 assets/ 复制
+    kill()
+    time.sleep(1)
+    shutil.rmtree(os.path.join(TDIR, "assets"), ignore_errors=True)
     os.makedirs(os.path.join(TDIR, "assets"), exist_ok=True)
     for f in (DB, DB + "-wal", DB + "-shm", LOG):
         if os.path.exists(f):
             os.remove(f)
     shutil.copy(EXE_SRC, TDIR)
-    # 夹具：优先用 _selftest/assets 里已备好的；缺了再从 assets/ 找（命名可能已变）
+    # 夹具：只复制自测会用到的几张立绘（根 assets/ 是唯一来源）
     missing = []
-    for n in ("idle.webp", "running.webp", "sleep.webp"):
-        dst = os.path.join(TDIR, "assets", n)
-        if os.path.exists(dst):
-            continue
+    for n in ("idle-cute.webp", "running.webp", "sleep.webp"):
         src = os.path.join(ROOT, "assets", n)
         if not os.path.exists(src):
             missing.append(n)
             continue
-        shutil.copy(src, dst)
+        shutil.copy(src, os.path.join(TDIR, "assets", n))
     if missing:
-        sys.exit("自测夹具缺失：%s（应在 _selftest/assets/ 里，或 assets/ 有同名文件）"
-                 % ", ".join(missing))
+        sys.exit("自测夹具缺失：%s（应在根 assets/ 里）" % ", ".join(missing))
 
     env = dict(os.environ)
     env["WORKBUDDY_DB"] = DB
