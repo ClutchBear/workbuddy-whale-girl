@@ -9,16 +9,12 @@ use super::*;
 pub(crate) struct WorkingSess {
     pub(crate) id: String,
     pub(crate) updated_at: i64,
-    /// 每日任务（后台自动化 / cwd 末级「每日任务」）
-    pub(crate) daily: bool,
 }
 
 #[derive(Clone, Default)]
 pub(crate) struct Status {
-    /// 数据库里 status='working' 的总数（含已悬挂的幽灵行）
+    /// 数据库里 status='working' 的总数（不含每日任务；含已悬挂的幽灵行）
     pub(crate) working: i32,
-    /// 活跃 working 中属于每日任务的会话数（由 refresh_active 在 tick 里算）
-    pub(crate) working_daily: i32,
     /// 活跃 working 数（DB 心跳新鲜 或 Hook 心跳新鲜；由 refresh_active 在 tick 里算）
     pub(crate) working_active: i32,
     /// DB 里的 working 会话明细（判活输入）
@@ -39,7 +35,6 @@ pub(crate) struct Status {
 /// 崩溃残留的幽灵行两路都没有（updated_at 很旧、也从不发心跳）⇒ 仍被正确排除。
 pub(crate) fn refresh_active(app: &mut App, now: i64) {
     let mut active = 0;
-    let mut active_daily = 0;
     for ws in &app.status.working_sessions {
         let fresh_db = ws.updated_at > 0 && now - ws.updated_at <= STALE_MS;
         let fresh_hook = !ws.id.is_empty()
@@ -49,13 +44,9 @@ pub(crate) fn refresh_active(app: &mut App, now: i64) {
                 .any(|(s, t)| ws.id.starts_with(s.as_str()) && now - *t <= HOOK_ALIVE_MS);
         if fresh_db || fresh_hook {
             active += 1;
-            if ws.daily {
-                active_daily += 1;
-            }
         }
     }
     app.status.working_active = active;
-    app.status.working_daily = active_daily;
 }
 
 pub(crate) fn db_path() -> std::path::PathBuf {
@@ -97,6 +88,11 @@ pub(crate) fn sample() -> Status {
                 let bg: i64 = r.get::<_, i64>(3).unwrap_or(0);
                 let up: i64 = r.get::<_, i64>(4).unwrap_or(0);
                 let leaf = c.trim_end_matches(['\\', '/']).rsplit(['\\', '/']).next().unwrap_or("");
+                // 每日任务（后台自动化 / cwd 末级「每日任务」）对宠物完全不可见：
+                // 不进 working_sessions、不计数、不当标题，状态机永远看不到它
+                if bg != 0 || leaf == "每日任务" {
+                    continue;
+                }
                 st.working += 1;
                 if up > st.latest {
                     st.latest = up;
@@ -109,11 +105,7 @@ pub(crate) fn sample() -> Status {
                         st.title = leaf.to_string();
                     }
                 }
-                st.working_sessions.push(WorkingSess {
-                    id,
-                    updated_at: up,
-                    daily: bg != 0 || leaf == "每日任务",
-                });
+                st.working_sessions.push(WorkingSess { id, updated_at: up });
             }
         }
     }

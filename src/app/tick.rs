@@ -84,17 +84,7 @@ pub(crate) fn tick(app: &mut App, now: i64) {
     }
 
     /* ---- 状态机 ---- */
-    let db_ok = app.status.db_ok;
-    let prev_daily = app.prev_working_daily;
-    // 每日任务独立检测：不能只看总 working_active 的 0↔1——其他会话在跑（如正在聊天）时
-    // 每日任务开始/完成都不会让总数变化，动作会被完全掩盖
-    let daily_started = prev_daily == 0 && app.status.working_daily > 0 && db_ok;
-    let daily_finished = prev_daily > 0 && app.status.working_daily == 0 && db_ok;
-    // 上一帧活跃 working 全是每日任务、这一帧归零 ⇒ 每日任务刚完成：不弹提示
-    let daily_done = app.prev_working > 0
-        && app.status.working_active == 0
-        && db_ok
-        && prev_daily >= app.prev_working;
+    // 每日任务会话已在 sample() 里被过滤掉，这里只看得见普通会话
     let sig = Signals {
         error: !app.status.db_ok,
         tool: app.status.working_active > 0,
@@ -112,7 +102,7 @@ pub(crate) fn tick(app: &mut App, now: i64) {
         app.prev.since = c.since;
         app.stuck_since = now;
         app.mood = None;
-        if !c.line.is_empty() && !daily_done && !perm_waiting {
+        if !c.line.is_empty() && !perm_waiting {
             set_bubble(app, &c.line, now);
         }
         let mut pose = c.pose.unwrap_or("idle-cute").to_string();
@@ -132,45 +122,24 @@ pub(crate) fn tick(app: &mut App, now: i64) {
 
     /* ---- 工作完成 / 开始 ---- */
     if app.prev_working > 0 && app.status.working_active == 0 && app.status.db_ok {
-        if daily_done {
-            // 每日任务（后台自动化 / cwd 末级「每日任务」）不打扰：跳过头顶气泡与庆祝
-            logf(&format!(
-                "events: 每日任务完成（{} 个会话），跳过提示",
-                app.prev_working
-            ));
+        logf(&format!("events: 工作完成（{} 个会话），已提示", app.prev_working));
+        if perm_waiting {
+            // 等用户确认期间：不弹「任务完成」台词，免得把待确认气泡盖掉
+            logf("events: 等待确认中，跳过「工作完成」气泡");
         } else {
-            logf(&format!("events: 工作完成（{} 个会话），已提示", app.prev_working));
-            if perm_waiting {
-                // 等用户确认期间：不弹「任务完成」台词，免得把待确认气泡盖掉
-                logf("events: 等待确认中，跳过「工作完成」气泡");
-            } else {
-                app.st.usage.successes += 1;
-                apply_event(app, Event::Success, now, None);
-                push_quest(app, "success", 1, now);
-                // 原版 success 状态变化：burst("★") + spawnParticles(12)
-                burst(app, 0x2b50, now);
-                spawn_particles(app, 12, 1, 1);
-                set_mood(app, "success", now + 3_000, true); // 原版 STATE_HOLD success 3000
-                say(app, "work", "success", now);
-            }
+            app.st.usage.successes += 1;
+            apply_event(app, Event::Success, now, None);
+            push_quest(app, "success", 1, now);
+            // 原版 success 状态变化：burst("★") + spawnParticles(12)
+            burst(app, 0x2b50, now);
+            spawn_particles(app, 12, 1, 1);
+            set_mood(app, "success", now + 3_000, true); // 原版 STATE_HOLD success 3000
+            say(app, "work", "success", now);
         }
         // 本轮结束：清心跳与看门狗标记（§6.4）
         app.evt_activity_at = 0;
         app.evt_stall_warned = false;
         app.st.touch();
-    }
-    // 每日任务完成动作：成功立绘 + ⭐ + 粒子；不弹气泡、不弹托盘通知（每日任务不打扰）。
-    // 独立于上面的总完成分支——其他会话还在跑时总 working_active 不归零，这里照样给动作。
-    if daily_finished && !perm_waiting {
-        burst(app, 0x2b50, now);
-        spawn_particles(app, 12, 1, 1);
-        set_mood(app, "success", now + 3_000, true);
-        if !daily_done {
-            logf(&format!(
-                "events: 每日任务完成（{} 个会话），播放完成动作",
-                prev_daily
-            ));
-        }
     }
     if app.status.working_active > 0 && app.prev_working == 0 {
         app.st.usage.tools += 1;
@@ -182,20 +151,8 @@ pub(crate) fn tick(app: &mut App, now: i64) {
         }
         app.evt_stall_warned = false; // 新一轮：允许再次提示
         app.st.touch();
-    } else if daily_started {
-        // 已有其他会话在工作时每日任务开始：总 working_active 不会 0→1，单独补开工动作
-        if !perm_waiting {
-            app.st.usage.tools += 1;
-            push_quest(app, "tool", 1, now);
-            burst(app, 0x1f4ac, now);
-            set_mood(app, "running", now + 2_000, true);
-            say(app, "work", "start", now);
-        }
-        logf(&format!("events: 每日任务开始（{} 个），补开工动作", app.status.working_daily));
-        app.st.touch();
     }
     app.prev_working = app.status.working_active;
-    app.prev_working_daily = app.status.working_daily;
     // 静默挂起看门狗（§6.4）：仍在 working 且心跳超时 ⇒ 本轮提示一次
     check_stalled(app, now);
 
@@ -333,9 +290,8 @@ pub(crate) fn tick(app: &mut App, now: i64) {
     let eff = if app.dragging && app.moved {
         "pick-up".to_string()
     } else if let Some((p, until, _)) = &app.mood {
-        // waiting（待确认 / 可能卡住）在 working 状态下也要能盖过 tool 姿势；
-        // success 同理：每日任务完成时其他会话还在工作，也要能看到成功立绘动作
-        if *until > now && (!busy || p == "work-pat" || p == "work-ram" || p == "waiting" || p == "success") {
+        // waiting（待确认 / 可能卡住）在 working 状态下也要能盖过 tool 姿势
+        if *until > now && (!busy || p == "work-pat" || p == "work-ram" || p == "waiting") {
             (*p).clone()
         } else {
             app.pose.clone()

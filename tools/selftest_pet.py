@@ -160,11 +160,32 @@ def main():
     step("⑥ 重建库，回到 working → 期望恢复 working（标题取 cwd 末段）",
          [("c", "working", None, -500, "", ROOT)], 5)
 
-    # ⑦⑧ 每日任务（后台自动化 / cwd 末级「每日任务」）完成：状态机不弹气泡、不庆祝
-    step("⑦ 每日任务 working（is_background_automation=1）",
-         [("t", "working", None, -500, "每日任务·测试", r"D:\workbuddy\space\每日任务", 1)], 4)
-    step("⑧ 每日任务完成 → 期望日志出现「每日任务完成（1 个会话），跳过提示」",
-         [("t", "completed", None, -100, "每日任务·测试", r"D:\workbuddy\space\每日任务", 1)], 4)
+    # ⑦⑧ 每日任务（后台自动化 / cwd 末级「每日任务」）对宠物完全不可见：
+    # 不切工作状态、不弹气泡、不播动作、不留任何日志
+    print("\n--- ⑦ 先回到空闲 ---")
+    make_db([("a", "completed", None, -600_000, "", r"D:\proj\a")])
+    time.sleep(4)
+    p_d = len(log_text())
+    print("\n--- ⑦ 每日任务 working（is_background_automation=1）→ 期望仍空闲、无工作日志 ---")
+    make_db([("t", "working", None, -500, "每日任务·测试", r"D:\workbuddy\space\每日任务", 1)])
+    time.sleep(5)
+    tail = log_text()[p_d:]
+    ticks = [l for l in tail.splitlines() if "tick alive" in l]
+    last = ticks[-1] if ticks else ""
+    print("⑦a 期望 base=idle-cute ->", "OK" if "base=idle-cute" in last else "BAD: " + last)
+    print("⑦b 不应出现「工作完成」/每日任务日志 ->",
+          "OK" if ("工作完成" not in tail and "每日任务" not in tail) else "BAD")
+
+    p_d = len(log_text())
+    print("\n--- ⑧ 每日任务完成 → 期望仍空闲、无完成动作、无日志 ---")
+    make_db([("t", "completed", None, -100, "每日任务·测试", r"D:\workbuddy\space\每日任务", 1)])
+    time.sleep(5)
+    tail = log_text()[p_d:]
+    ticks = [l for l in tail.splitlines() if "tick alive" in l]
+    last = ticks[-1] if ticks else ""
+    print("⑧a 期望 base=idle-cute ->", "OK" if "base=idle-cute" in last else "BAD: " + last)
+    print("⑧b 不应出现 mood=success / 工作完成 ->",
+          "OK" if ("mood=success@" not in tail and "工作完成" not in tail) else "BAD")
 
     # ⑨ 对照：普通会话完成应走「已提示」分支
     step("⑨ 普通会话 working",
@@ -255,10 +276,10 @@ def main():
     tail = log_text()[p4:]
     print("⑯b 期望「工作完成（1 个会话），已提示」 ->",
           "OK" if "工作完成（1 个会话），已提示" in tail else "MISSING")
-    print("⑯c 不应误判成每日任务 ->", "OK" if "每日任务完成" not in tail else "BAD")
+    print("⑯c 不应出现每日任务日志 ->", "OK" if "每日任务" not in tail else "BAD")
 
-    # ⑲⑳ 每日任务独立动作：其他会话在工作时，每日任务开始/完成也要有动作
-    print("\n--- ⑲ 普通会话工作中，每日任务开始 → 应补开工动作 ---")
+    # ⑲⑳ 其他会话在工作时，每日任务开始/完成也不应干扰：不触发开工/完成动作
+    print("\n--- ⑲ 普通会话工作中，每日任务开始 → 期望不触发开工动作（保持 running） ---")
     make_db([
         ("t2-real_task", "working", None, -500, "普通任务", ROOT, 0),
     ])
@@ -270,10 +291,13 @@ def main():
     ])
     time.sleep(5)
     tail = log_text()[p5:]
-    print("⑲ 期望「每日任务开始（1 个），补开工动作」 ->",
-          "OK" if "每日任务开始（1 个），补开工动作" in tail else "MISSING")
+    ticks = [l for l in tail.splitlines() if "tick alive" in l]
+    last = ticks[-1] if ticks else ""
+    print("⑲a 期望 base=running ->", "OK" if "base=running" in last else "BAD: " + last)
+    print("⑲b 不应出现「工作完成」/每日任务日志 ->",
+          "OK" if ("工作完成" not in tail and "每日任务" not in tail) else "BAD")
 
-    print("\n--- ⑳ 每日任务完成（普通会话仍在工作）→ 应播放完成动作且不弹工作完成 ---")
+    print("\n--- ⑳ 每日任务完成（普通会话仍在工作）→ 无完成动作；普通任务完成仍只提示一次 ---")
     p6 = len(log_text())
     make_db([
         ("t2-real_task", "working", None, -500, "普通任务", ROOT, 0),
@@ -281,10 +305,18 @@ def main():
     ])
     time.sleep(5)
     tail = log_text()[p6:]
-    print("⑳a 期望「每日任务完成（1 个会话），播放完成动作」 ->",
-          "OK" if "每日任务完成（1 个会话），播放完成动作" in tail else "MISSING")
-    print("⑳b 不应出现「工作完成」 ->", "OK" if "工作完成" not in tail else "BAD")
-    print("⑳c 期望看到成功立绘 mood=success ->", "OK" if "mood=success@" in tail else "MISSING")
+    print("⑳a 不应出现「工作完成」/mood=success ->",
+          "OK" if ("工作完成" not in tail and "mood=success@" not in tail) else "BAD")
+    p7 = len(log_text())
+    make_db([
+        ("t2-real_task", "completed", None, -100, "普通任务", ROOT, 0),
+        ("d3-daily_job", "completed", None, -100, "每日任务·测试", ROOT + r"\每日任务", 1),
+    ])
+    time.sleep(5)
+    tail = log_text()[p7:]
+    print("⑳b 期望「工作完成（1 个会话），已提示」 ->",
+          "OK" if "工作完成（1 个会话），已提示" in tail else "MISSING")
+    print("⑳c 不应出现每日任务日志 ->", "OK" if "每日任务" not in tail else "BAD")
 
     # ⑰⑱ 日志轮转（旧文件改名 .old.log + 新建同名 .log）：新出现的 .old.log 不能
     # 把历史里的等待行重放成假警报；轮转后的新文件仍要能侦测

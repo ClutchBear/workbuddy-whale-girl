@@ -94,7 +94,6 @@ pub(crate) fn run() {
             rng: Rng::new(now as u64 ^ 0x5f3759df),
             status: Status::default(),
             prev_working: 0,
-            prev_working_daily: 0,
             prev: core::PrevState {
                 state: "boot".into(),
                 since: now,
