@@ -156,24 +156,6 @@ pub(crate) fn tick(app: &mut App, now: i64) {
     // 静默挂起看门狗（§6.4）：仍在 working 且心跳超时 ⇒ 本轮提示一次
     check_stalled(app, now);
 
-    /* ---- 关键词感知：拿活跃会话标题当输入 ---- */
-    if app.st.settings.keywords
-        && !perm_waiting
-        && !app.status.title.is_empty()
-        && !app.st.recent_lines.iter().any(|l| *l == app.status.title)
-    {
-        if let Some(k) = core::match_keyword(&app.status.title) {
-            app.st.usage.keyword_hits += 1;
-            if let Some(p) = core::keyword_pose(k) {
-                set_mood(app, p, now + 3_000, true); // 原版 showMood(KEYWORD_POSES[id],3000,true)
-            }
-            let l = core::pick_dialogue("keyword", k, 0, &mut app.rng).to_string();
-            set_bubble(app, &l, now);
-            app.st.push_recent(&app.status.title);
-            app.st.touch();
-        }
-    }
-
     /* ---- 定时任务：日常与养成功能已取消，不再推进羁绊/心情 ---- */
 
     if now > app.next_action_at {
@@ -224,14 +206,13 @@ pub(crate) fn tick(app: &mut App, now: i64) {
     if now > app.next_weather_at {
         app.next_weather_at = now + weather::REFRESH_MS;
         let city = app.st.settings.weather_city.clone();
-        let key = app.st.settings.weather_key.clone();
         // 定时刷新必须走后台线程：同步 fetch 会把 UI 线程卡住几十秒，
         // 期间所有 posted 消息（包括测试结果 WM_TEST_DONE）全部堆积不出。
         if !city.is_empty() && !app.weather_busy {
             app.weather_busy = true;
             let hwnd_val = app.hwnd.0 as isize;
             std::thread::spawn(move || {
-                let w = weather::current(&city, &key, now);
+                let w = weather::current(&city, now);
                 logf(&format!("weather: refresh done ok={}", w.is_some()));
                 if let Ok(mut slot) = WX_OUT.lock() {
                     *slot = w;

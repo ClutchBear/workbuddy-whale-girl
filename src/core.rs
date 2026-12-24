@@ -367,7 +367,6 @@ pub fn bank(name: &str) -> &'static [(&'static str, &'static [&'static str])] {
         "daily" => DIALOGUE_DAILY,
         "work" => DIALOGUE_WORK,
         "interact" => DIALOGUE_INTERACT,
-        "keyword" => DIALOGUE_KEYWORD,
         "meme" => DIALOGUE_MEME,
         "context" => DIALOGUE_CONTEXT,
         "weather" => DIALOGUE_WEATHER,
@@ -427,56 +426,7 @@ pub fn hit_zone(nx: f32, ny: f32) -> &'static str {
     "head"
 }
 
-/* ============================ 关键词 / 任务分类 ============================ */
-
-pub fn match_keyword(text: &str) -> Option<&'static str> {
-    if text.is_empty() {
-        return None;
-    }
-    let lower = text.to_lowercase();
-    for (id, words) in KEYWORDS {
-        for w in *words {
-            if lower.contains(&w.to_lowercase()) {
-                return Some(id);
-            }
-        }
-    }
-    None
-}
-
-/// 关键词 → 表情包立绘（13 种梗表情 + 若干情绪）
-pub fn keyword_pose(id: &str) -> Option<&'static str> {
-    Some(match id {
-        "kyun" => "meme-kyun",
-        "omg" => "meme-omg",
-        "doge" => "meme-doge",
-        "sike" => "meme-sike",
-        "worship" => "meme-worship",
-        "peace" => "meme-peace",
-        "doubt" => "meme-doubt",
-        "wakuwaku" => "meme-wakuwaku",
-        "smilepain" => "meme-smile-pain",
-        "ojisan" => "meme-ojisan",
-        "crazy" => "meme-shock",
-        "thanks" => "meme-heart",
-        "praise" => "meme-yes",
-        "hug" => "meme-heart",
-        "cute" => "meme-kyun",
-        "cheer" => "meme-wakuwaku",
-        "tired" | "slack" => "work-slack",
-        "hungry" => "daily-eat",
-        "goodnight" | "night" => "sleep",
-        "ddl" => "work-deadline",
-        "cake" => "meme-broke",
-        "flag" => "meme-smug",
-        "bugtalk" => "meme-cry",
-        "deploy" => "work-deploy",
-        "meeting" => "work-meeting",
-        "review" => "work-review",
-        "worker" => "work-boss",
-        _ => return None,
-    })
-}
+/* ============================ 任务分类 ============================ */
 
 /// 任务文本 → 话题分类（空闲闲聊时贴题用）
 pub fn classify_task(text: &str) -> &'static str {

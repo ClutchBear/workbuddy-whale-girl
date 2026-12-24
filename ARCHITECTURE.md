@@ -84,18 +84,18 @@
 
 | 文件 | 行数 | 唯一职责 | 关键约束 |
 |---|---:|---|---|
-| `app/mod.rs` | 222 | `App` 结构体（约 80 个字段，保持扁平）、消息常量、`APP: OnceLock<Mutex<App>>`、重入守卫 `WND_PROC_IN` | 子模块是 `App` 定义处的后代模块，天然能访问私有字段，**不要给字段逐个加 `pub`** |
+| `app/mod.rs` | 219 | `App` 结构体（约 80 个字段，保持扁平）、消息常量、`APP: OnceLock<Mutex<App>>`、重入守卫 `WND_PROC_IN` | 子模块是 `App` 定义处的后代模块，天然能访问私有字段，**不要给字段逐个加 `pub`** |
 | `app/boot.rs` | 241 | `run()`：panic 钩子 → 单实例互斥体 → DPI 感知 → 资源/窗口/托盘 → 采样线程 + 33ms 定时器 → 消息循环；`on_startup` 开场问候与节日换装 | 互斥体句柄刻意不关闭（进程活着 = 持锁）；`WS_EX_LAYERED \| WS_EX_TOPMOST \| WS_EX_TOOLWINDOW`，**不加 `WS_EX_NOACTIVATE`** |
 | `app/sample.rs` | 121 | 只读采样 `%USERPROFILE%\.workbuddy\workbuddy.db` 的 `sessions` 表 → `Status`（`working_sessions` 明细 / `working_active`）；`refresh_active(app, now)` 判活；`open_db_ro()` 供 notify 复用 | `SQLITE_OPEN_READ_ONLY`，连不上降级 `immutable=1`；**绝不写库**；`WORKBUDDY_DB` 可覆盖；判活 = 单条 working 会话「DB `updated_at` 在 10 分钟内」**或**「该会话 2 分钟内（`HOOK_ALIVE_MS`）有 Hook 心跳」——长任务中 WorkBuddy 常不刷新 `updated_at`，只看 DB 会把真在跑的任务误判悬挂；幽灵行两路都没有仍被排除；**每日任务（`is_background_automation!=0` 或 cwd 末级「每日任务」）在采样时直接跳过**：不计数、不进 `working_sessions`、不当标题，对状态机完全不可见 |
 | `app/notify.rs` | 759 | Hook 事件消费：每 250ms 扫事件目录 → 节流 → 气泡/立绘/托盘；静默挂起看门狗；待审批兜底（尾随 WorkBuddy 会话日志读 `WAITING_FOR_PERMISSION` / `from=waiting_for_permission`）；菜单「集成状态/测试通知/安装 Hook/卸载 Hook」的后端 | 只读事件文件的枚举与 ID；`processed/` 保留 50 条；看门狗每轮最多一次；托盘通知标题「鲸鱼娘 · <文案>」+ 正文会话标题（`lookup_session`）；每日任务会话跳过；日志轮转（`.old.log`）按新文件从末尾接入、不重放历史；`perm-wait` 关键行不受 TRACE 开关影响；待审批通知常驻（`keep_perm_wait`：气泡续期、`waiting` 立绘保持、托盘通知每 7 秒静音补弹），离开条件=日志离开行 / 同会话恢复活动 / 会话终态 / 15 分钟兜底；待审批托盘通知改为与任务完成同构——标题「鲸鱼娘 · 需要你确认一下 ⚠️」+ 正文当前任务名（`perm_task_name`：待确认会话标题 → 活跃 working 会话标题 → cwd → 短 ID）；`WORKBUDDY_PET_NOTIFY/TOAST/STALL_MS/LOGROOT` 可调；`activity` 事件按 `session_id` 记 `evt_sess_active` 供判活，终态事件（`completed`/`failed`/`interrupted`）把该会话移出 |
 | `app/speech.rs` | 78 | 台词挑选、打字机气泡（`type_delay` / `start_typing`）、姿势与情绪切换（`set_pose` / `set_mood`）、换装动画状态 `Swap` | `set_bubble` 立即整句显示，`start_typing` 才逐字；换装两段 140ms + 480ms |
 | `app/events.rs` | 60 | 养成事件入口（`apply_event` / `push_quest` / `check_usage_achievements` 已停用为空实现）+ **主动关怀** `maybe_proactive` | 养成三函数保留空实现，调用点无需改动；主动关怀仍生效 |
 | `app/fx.rs` | 35 | 头顶大表情 `burst` 与粒子 `spawn_particles` | 粒子受 `settings.particles` 开关控制；burst 最多 6 个 |
-| `app/interact.rs` | 265 | 点击吉祥物 `on_click_mascot`（分区 / 连击 / 庆祝）、`feed` / `poke` / `praise`、键盘 `on_key`、文本编辑 `commit_edit`、菜单命令 `on_command`、`bridge_cmd` | 菜单 id 到行为的唯一映射处；`bridge_cmd` 用 `CREATE_NO_WINDOW` 调同目录 bridge |
-| `app/pointer.rs` | 204 | 点击命中区分发 `on_click_point`（设置页开关/输入框/页面跳转）、窗口显隐 `toggle_visible`、位置存档 `save_pos`、天气测试线程 | 设置页新增开关要**同时**改 `render.rs` 的列表与这里的 `match`，缺一处点了没反应 |
+| `app/interact.rs` | 261 | 点击吉祥物 `on_click_mascot`（分区 / 连击 / 庆祝）、`feed` / `poke` / `praise`、键盘 `on_key`、文本编辑 `commit_edit`、菜单命令 `on_command`、`bridge_cmd` | 菜单 id 到行为的唯一映射处；`bridge_cmd` 用 `CREATE_NO_WINDOW` 调同目录 bridge |
+| `app/pointer.rs` | 186 | 点击命中区分发 `on_click_point`（设置页开关/输入框/页面跳转）、窗口显隐 `toggle_visible`、位置存档 `save_pos`、天气测试线程 | 设置页新增开关要**同时**改 `render.rs` 的列表与这里的 `match`，缺一处点了没反应 |
 | `app/game.rs` | 61 | 小游戏结算 `finish_game`（入口已移除，保留备用） | 无 UI 入口；`Page::Game` 已标 `dead_code` |
-| `app/tick.rs` | 379 | 主循环 `tick`：气泡/粒子/情绪到期、状态机推进、工作开始/完成、待机大动作、主动关怀、天气定时、自动存档 | 33ms 一帧；只做轻量活，重活（网络/解码）甩后台线程；每日任务在采样层已过滤，状态机只见普通会话；`waiting`/`work-pat`/`work-ram` 心情可在 `tool` 状态盖过工作姿势；临时心情生效时不触发待机随机大动作；待确认期间（`evt_perm_since>0`）跳过状态机/完成/闲聊气泡 |
-| `app/paint.rs` | 263 | `redraw`：按 `Page` 分派绘制、`present`（`UpdateLayeredWindow`）、`is_light`、`max_scroll` | 列表页固定浅色主题，宠物页跟随系统深浅色；重绘时重建 `hits` |
+| `app/tick.rs` | 360 | 主循环 `tick`：气泡/粒子/情绪到期、状态机推进、工作开始/完成、待机大动作、主动关怀、天气定时、自动存档 | 33ms 一帧；只做轻量活，重活（网络/解码）甩后台线程；每日任务在采样层已过滤，状态机只见普通会话；`waiting`/`work-pat`/`work-ram` 心情可在 `tool` 状态盖过工作姿势；临时心情生效时不触发待机随机大动作；待确认期间（`evt_perm_since>0`）跳过状态机/完成/闲聊气泡 |
+| `app/paint.rs` | 255 | `redraw`：按 `Page` 分派绘制、`present`（`UpdateLayeredWindow`）、`is_light`、`max_scroll` | 列表页固定浅色主题，宠物页跟随系统深浅色；重绘时重建 `hits` |
 | `app/physics.rs` | 108 | 拖拽速度采样 `velocity`、惯性步进 `step_inertia`、松手回弹 `apply_release`、缓动函数 | 拖拽位移只记非零 delta（松手瞬间系统会补同位置 move） |
 | `app/wndproc.rs` | 377 | 窗口过程：重入守卫 `wnd_proc`、消息分发 `wnd_proc_dispatch` / `wnd_proc_locked`、`show_menu_and_dispatch` | 任何 `on_command` / 模态菜单相关改动必读 §3.2 与铁律 8、9 |
 
@@ -103,12 +103,12 @@
 
 | 文件 | 行数 | 唯一职责 | 关键约束 |
 |---|---:|---|---|
-| `src/render.rs` | 1324 | `Canvas`（32bpp DIB + 预乘 alpha 软光栅）、`Theme`、`Page` 枚举、宠物页/设置页/各列表页绘制、气泡覆盖层、输入框、天气特效 | **GDI 文字会清 alpha**：文字画完后在矩形内补 alpha 再统一预乘（`finish()`）；`Page::Achievements/Journal/Quests/Game` 已无入口 |
-| `src/core.rs` | 1289 | 状态机与规则：`compute_state`、`Signals`、`pick_dialogue`、时间/节日/分时工具、`Rng`、`compute_growth` 等 | 纯函数、不碰窗口与存储；已停用的养成/任务/小游戏函数保留备用，文件头 `#![allow(dead_code)]` |
-| `src/data.rs` | 1232 | 台词库、任务/成就/称号等静态大表 | 由 `tools/gen-data.mjs` 从上游导出，日常**直接改本文件**；任务/成就/小游戏数据已不再使用 |
-| `src/state.rs` | 264 | `AppState` 与 `Settings` 的 serde JSON 读写（`whale-state.json`）、默认值、`rel_time` | 读不到就用默认；`WORKBUDDY_PET_STATE` 可覆盖；旧字段（growth/quests/game）保留不读写 |
+| `src/render.rs` | 1301 | `Canvas`（32bpp DIB + 预乘 alpha 软光栅）、`Theme`、`Page` 枚举、宠物页/设置页/各列表页绘制、气泡覆盖层、输入框、天气特效 | **GDI 文字会清 alpha**：文字画完后在矩形内补 alpha 再统一预乘（`finish()`）；`Page::Achievements/Journal/Quests/Game` 已无入口 |
+| `src/core.rs` | 1226 | 状态机与规则：`compute_state`、`Signals`、`pick_dialogue`、时间/节日/分时工具、`Rng`、`compute_growth` 等 | 纯函数、不碰窗口与存储；已停用的养成/任务/小游戏函数保留备用，文件头 `#![allow(dead_code)]` |
+| `src/data.rs` | 853 | 台词库、任务/成就/称号等静态大表 | 由 `tools/gen-data.mjs` 从上游导出，日常**直接改本文件**；任务/成就/小游戏数据已不再使用 |
+| `src/state.rs` | 248 | `AppState` 与 `Settings` 的 serde JSON 读写（`whale-state.json`）、默认值、`rel_time` | 读不到就用默认；`WORKBUDDY_PET_STATE` 可覆盖；旧字段（growth/quests/game）保留不读写 |
 | `src/assets.rs` | 146 | 立绘解码/缩放/缓存（目标 360px）与后台预取；emoji 加载 | 首屏 6 张同步解码，其余 120ms 一张；未解好先给透明占位 |
-| `src/weather.rs` | 261 | Open-Meteo 客户端（WinHTTP，5s/10s 超时）：geocoding + forecast、`test_connection` | **城市留空 = 零联网**；失败一律静默；`REFRESH_MS = 10 分钟` |
+| `src/weather.rs` | 252 | Open-Meteo 客户端（WinHTTP，5s/10s 超时）：geocoding + forecast、`test_connection` | **城市留空 = 零联网**；失败一律静默；`REFRESH_MS = 10 分钟` |
 | `src/log.rs` | 42 | 日志：`logf`（受 `WORKBUDDY_PET_TRACE=1` 控制）、`logf_force` / `log_always`（强制） | 写 exe 同目录 `workbuddy-pet.log`；启动、panic、单实例退出走强制日志 |
 | `src/bin/bridge.rs` | 597 | 见 §1 图；Hook stdin JSON → 事件文件；装卸 hook 与诊断子命令 | 恒退 0、stdout 为空；`#![windows_subsystem = "windows"]` 防闪黑窗；隐私字段不落盘 |
 
@@ -211,7 +211,7 @@ redraw() → Canvas::clear → 按 Page 分派绘制（draw_pet / draw_settings 
 | **开机自启** | `platform/autostart.rs`（`is_enabled` / `set_enabled`）+ `state.rs` `Settings.autostart` + `pointer.rs` 的 `autostart` 分支 | 写 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 值 `WorkBuddyPet`；`AppState::load` 时用注册表实际状态覆盖存档值 |
 | **设置项默认值 / 新增字段** | `state.rs` `Settings`（`Default` 实现） | **新字段必须加 `#[serde(default)]`**（`Settings` 没有容器级默认，缺字段会让整个存档反序列化失败退回默认）；改完在设置页加行时同步 `render.rs` |
 | **存档位置 / 存档字段** | `state.rs`（`state_path`、`AppState`） | `WORKBUDDY_PET_STATE` 可覆盖；写盘走 `touch()` 标记、`tick.rs` 定时保存 |
-| **城市输入框 / API Key 输入** | `render.rs` `draw_edit_box` + `interact.rs` `on_key` / `commit_edit` + `pointer.rs` | 点框外自动保存；`Editing::City / Key` |
+| **城市输入框** | `render.rs` `draw_edit_box` + `interact.rs` `on_key` / `commit_edit` + `pointer.rs` | 点框外自动保存；`Editing::City` |
 | **天气请求 / 城市解析 / 测试连接** | `weather.rs`（`fetch` / `current` / `test_connection`） | 留空 = 零联网；测试连接走后台线程 + `WM_TEST_DONE` |
 | **天气特效（雨/雪/雷/伞/热浪…）** | `render.rs` 天气特效绘制 + `core.rs` `weather_text` / `WeatherFx` | 受 `settings.weather_fx` 控制 |
 | **拖动 / 惯性 / 松手回弹 / 倾斜** | `wndproc.rs`（`WM_LBUTTONDOWN/MOUSEMOVE/LBUTTONUP`）+ `physics.rs` | 位移只记非零 delta；松手 squash 300ms |

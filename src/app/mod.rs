@@ -95,7 +95,6 @@ pub(crate) const HOOK_ALIVE_MS: i64 = 120_000;
 pub(crate) enum Editing {
     None,
     City,
-    Key,
 }
 
 pub(crate) struct App {

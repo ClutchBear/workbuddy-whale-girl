@@ -196,11 +196,10 @@ pub(crate) fn redraw(app: &mut App) {
         }
     }
 
-    // 输入框浮层（城市 / API Key），盖在页面之上
+    // 输入框浮层（城市），盖在页面之上
     if app.editing != Editing::None {
         let label = match app.editing {
             Editing::City => "输入城市名（如：北京）",
-            Editing::Key => "输入 Open-Meteo API Key（可留空）",
             Editing::None => "",
         };
         render::draw_edit_box(&mut app.canvas, theme, label, &app.edit_buf, now);

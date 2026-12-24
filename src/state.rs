@@ -30,18 +30,12 @@ pub struct Settings {
     pub particles: bool,
     /// 小游戏入口
     pub game: bool,
-    /// 关键词感知（涉及读取聊天内容，默认关）
-    pub keywords: bool,
-    /// 摸鱼提醒
-    pub slack: bool,
     /// 深夜模式（23:00–5:59 不主动打扰）
     pub night: bool,
     /// 天气视觉特效
     pub weather_fx: bool,
     /// 工具细分姿态
     pub tool_pose: bool,
-    /// 拖拽惯性
-    pub drag_physics: bool,
     /// 主动关怀
     pub proactive: bool,
     /// 无障碍模式（键盘可达 + 状态播报）
@@ -55,8 +49,6 @@ pub struct Settings {
     pub self_name: String,
     /// 天气城市，留空 = 零联网
     pub weather_city: String,
-    /// Open-Meteo 选填 API Key
-    pub weather_key: String,
 }
 
 impl Default for Settings {
@@ -65,19 +57,15 @@ impl Default for Settings {
             bubble: true,
             particles: true,
             game: true,
-            keywords: false,
-            slack: true,
             night: true,
             weather_fx: true,
             tool_pose: true,
-            drag_physics: true,
             proactive: true,
             a11y: false,
             autostart: false,
             title: "主人".to_string(),
             self_name: String::new(),
             weather_city: String::new(),
-            weather_key: String::new(),
         }
     }
 }
@@ -91,7 +79,6 @@ pub struct Usage {
     pub successes: i32,
     pub failures: i32,
     pub messages: i32,
-    pub keyword_hits: i32,
 }
 
 #[derive(Clone, Serialize, Deserialize, Default)]

@@ -124,12 +124,9 @@ pub(crate) fn on_click_point(app: &mut App, x: i32, y: i32, now: i64) {
         match h.id.as_str() {
             "bubble" => app.st.settings.bubble = !app.st.settings.bubble,
             "particles" => app.st.settings.particles = !app.st.settings.particles,
-            "keywords" => app.st.settings.keywords = !app.st.settings.keywords,
-            "slack" => app.st.settings.slack = !app.st.settings.slack,
             "night" => app.st.settings.night = !app.st.settings.night,
             "weather_fx" => app.st.settings.weather_fx = !app.st.settings.weather_fx,
             "tool_pose" => app.st.settings.tool_pose = !app.st.settings.tool_pose,
-            "drag_physics" => app.st.settings.drag_physics = !app.st.settings.drag_physics,
             "proactive" => app.st.settings.proactive = !app.st.settings.proactive,
             "a11y" => app.st.settings.a11y = !app.st.settings.a11y,
             "autostart" => {
@@ -154,14 +151,8 @@ pub(crate) fn on_click_point(app: &mut App, x: i32, y: i32, now: i64) {
                 app.edit_buf = app.st.settings.weather_city.clone();
                 grab_focus(app);
             }
-            "weather_key" => {
-                app.editing = Editing::Key;
-                app.edit_buf = app.st.settings.weather_key.clone();
-                grab_focus(app);
-            }
             "weather_test" => {
                 let city = app.st.settings.weather_city.clone();
-                let key = app.st.settings.weather_key.clone();
                 // 同步 fetch 会卡 UI 线程十几秒（geocode+forecast 两个 8s 超时），
                 // 改后台线程跑，窗口先气泡告知，完成后 WM_TEST_DONE 回填
                 set_bubble(app, "正在测天气，等一下哈～", now);
@@ -170,7 +161,7 @@ pub(crate) fn on_click_point(app: &mut App, x: i32, y: i32, now: i64) {
                 logf_force(&format!("weather_test: start city={city}"));
                 std::thread::spawn(move || {
                     let t0 = now_ms();
-                    let r = match crate::weather::test_connection(&city, &key) {
+                    let r = match crate::weather::test_connection(&city) {
                         Ok(w) => Ok(format!("连上了：{} {}", w.place, w.summary())),
                         Err(e) => Err(e),
                     };

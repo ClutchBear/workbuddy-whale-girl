@@ -131,10 +131,6 @@ pub(crate) fn commit_edit(app: &mut App, now: i64) {
             app.st.settings.weather_city = buf;
             app.next_weather_at = 0;
         }
-        Editing::Key => {
-            set_bubble(app, if buf.is_empty() { "API Key 已清空" } else { "API Key 已保存" }, now);
-            app.st.settings.weather_key = buf;
-        }
         Editing::None => {}
     }
     app.editing = Editing::None;

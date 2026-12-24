@@ -852,12 +852,9 @@ pub fn draw_settings(cv: &mut Canvas, st: &AppState, th: Theme, scroll: i32, foc
         ("陪伴表现", &[
             ("bubble", "台词气泡", st.settings.bubble),
             ("particles", "粒子效果", st.settings.particles),
-            ("keywords", "关键词感知（读聊天内容）", st.settings.keywords),
-            ("slack", "摸鱼提醒", st.settings.slack),
             ("night", "深夜模式（23:00–5:59 不打扰）", st.settings.night),
             ("weather_fx", "天气特效", st.settings.weather_fx),
             ("tool_pose", "工具细分姿态", st.settings.tool_pose),
-            ("drag_physics", "拖拽惯性", st.settings.drag_physics),
             ("proactive", "主动关怀", st.settings.proactive),
             ("a11y", "无障碍模式（键盘可达）", st.settings.a11y),
         ]),
@@ -866,7 +863,6 @@ pub fn draw_settings(cv: &mut Canvas, st: &AppState, th: Theme, scroll: i32, foc
         ]),
         ("天气", &[
             ("weather_city", &format!("城市：{} ▸点击输入", if st.settings.weather_city.is_empty() { "（未设置）".to_string() } else { st.settings.weather_city.clone() }), false),
-            ("weather_key", &format!("API Key：{} ▸点击输入", if st.settings.weather_key.is_empty() { "（未设置）".to_string() } else { "已填写".to_string() }), false),
             ("weather_test", "测 试 连 接", false),
         ]),
     ];
@@ -882,8 +878,8 @@ pub fn draw_settings(cv: &mut Canvas, st: &AppState, th: Theme, scroll: i32, foc
                 continue;
             }
             let is_switch = matches!(*id,
-                "bubble" | "particles" | "keywords" | "slack" | "night"
-                | "weather_fx" | "tool_pose" | "drag_physics" | "proactive" | "a11y"
+                "bubble" | "particles" | "night"
+                | "weather_fx" | "tool_pose" | "proactive" | "a11y"
                 | "autostart");
             if *id == "weather_test" {
                 // 按钮样式：强调色底 + 白字居中，一眼看出可点
