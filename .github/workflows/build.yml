@@ -135,7 +135,7 @@ jobs:
         #   只写文件条目、不写目录条目，解压工具会按路径自动建目录。
         shell: pwsh
         run: |
-          $zipName = "workbuddy-whale-musume-$env:label-win64.zip"
+          $zipName = "workbuddy-whale-girl-$env:label-win64.zip"
           $zipPath = Join-Path (Get-Location).Path $zipName
           if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
 
@@ -164,7 +164,7 @@ jobs:
         shell: pwsh
         run: |
           Add-Type -AssemblyName System.IO.Compression.FileSystem
-          $zip = "workbuddy-whale-musume-$env:label-win64.zip"
+          $zip = "workbuddy-whale-girl-$env:label-win64.zip"
           $z = [System.IO.Compression.ZipFile]::OpenRead((Join-Path (Get-Location).Path $zip))
 
           Write-Host "entries=$($z.Entries.Count)"
@@ -186,8 +186,8 @@ jobs:
       - name: 上传为 artifact
         uses: actions/upload-artifact@v4
         with:
-          name: workbuddy-whale-musume-${{ env.label }}-win64
-          path: workbuddy-whale-musume-${{ env.label }}-win64.zip
+          name: workbuddy-whale-girl-${{ env.label }}-win64
+          path: workbuddy-whale-girl-${{ env.label }}-win64.zip
           if-no-files-found: error
           retention-days: 90
 
@@ -199,13 +199,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = '${{ github.ref_name }}'
-          $zip = "workbuddy-whale-musume-$env:label-win64.zip"
+          $zip = "workbuddy-whale-girl-$env:label-win64.zip"
           gh release view $tag 2>$null | Out-Null
           if ($LASTEXITCODE -eq 0) {
             Write-Host "release $tag exists, uploading with --clobber"
             gh release upload $tag $zip --clobber
           } else {
             gh release create $tag $zip `
-              --title "workbuddy-whale-musume $tag" `
+              --title "workbuddy-whale-girl $tag" `
               --notes-file .github/release-notes.md
           }

@@ -1,4 +1,4 @@
-# ARCHITECTURE.md —— workbuddy-whale-musume 架构地图与 AI 维护指南
+# ARCHITECTURE.md —— workbuddy-whale-girl 架构地图与 AI 维护指南
 
 > 本文件是项目的**代码认知地图**与**修改入口索引**。
 > `README.md` 讲「为什么这么设计 / 怎么跑起来 / 怎么用」（用户视角）；
@@ -290,7 +290,7 @@ redraw() → Canvas::clear → 按 Page 分派绘制（draw_pet / draw_settings 
 | `THIRD-PARTY-LICENSES.md` | 依赖许可清单 |
 | `tools/` | 自测脚本（`selftest_bridge.py` / `selftest_pet.py` / `interact_test.py` / `menu_stability_test.py`）、图标与数据生成 |
 | `_selftest/` | 自测夹具 |
-| `Obsidian · 技术笔记/AI工具/` | 外部设计文档：《workbuddy-whale-musume-Agent通知能力-设计清单 By WorkBuddy》《…实施待办清单 By WorkBuddy》（协议、抓包样本、验收记录，不在本仓库） |
+| `Obsidian · 技术笔记/AI工具/` | 外部设计文档：《workbuddy-whale-girl-Agent通知能力-设计清单 By WorkBuddy》《…实施待办清单 By WorkBuddy》（协议、抓包样本、验收记录，不在本仓库） |
 
 ---
 

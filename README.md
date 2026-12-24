@@ -1,6 +1,6 @@
-# workbuddy-whale-musume（鲸鱼娘桌宠 · Rust 原生版 · 非官方移植）
+# workbuddy-whale-girl（鲸鱼娘桌宠 · Rust 原生版 · 非官方移植）
 
-[![构建状态](https://github.com/ClutchBear/workbuddy-whale-musume/actions/workflows/build.yml/badge.svg)](https://github.com/ClutchBear/workbuddy-whale-musume/actions/workflows/build.yml)
+[![构建状态](https://github.com/ClutchBear/workbuddy-whale-girl/actions/workflows/build.yml/badge.svg)](https://github.com/ClutchBear/workbuddy-whale-girl/actions/workflows/build.yml)
 
 WorkBuddy 桌宠「小鲸鱼娘」的 **非官方 Rust 原生移植版**，逐项对齐原版 Web 桌宠（[dsh-whale-musume](https://github.com/Sutera-Diffusus/dsh-whale-musume)）的动画、交互与玩法，但不依赖 WebView2 / 浏览器 / 任何运行时——一个约 2 MB 的单文件 exe + 一目录 WEBP 立绘。
 
@@ -24,7 +24,7 @@ WorkBuddy 桌宠「小鲸鱼娘」的 **非官方 Rust 原生移植版**，逐�
 
 不想装 Rust 工具链的话，直接拿现成的包：
 
-**→ 到 [Releases 页面](https://github.com/ClutchBear/workbuddy-whale-musume/releases) 下载 `workbuddy-whale-musume-*-win64.zip`**
+**→ 到 [Releases 页面](https://github.com/ClutchBear/workbuddy-whale-girl/releases) 下载 `workbuddy-whale-girl-*-win64.zip`**
 
 1. 解压到任意位置（例如 `D:\wb-pet\`）
 2. 双击 `wb-pet.exe`
@@ -34,7 +34,7 @@ WorkBuddy 桌宠「小鲸鱼娘」的 **非官方 Rust 原生移植版**，逐�
 
 压缩包由 GitHub Actions 在 `windows-latest` 上从源码自动构建，见 [`.github/workflows/build.yml`](.github/workflows/build.yml)，产物可复现。想自己编译见 [第三节](#三构建与部署)。
 
-> 没有 Release 时，也可以在 [Actions 页面](https://github.com/ClutchBear/workbuddy-whale-musume/actions/workflows/build.yml) 找最近一次成功构建，下载 artifact（需登录 GitHub）。
+> 没有 Release 时，也可以在 [Actions 页面](https://github.com/ClutchBear/workbuddy-whale-girl/actions/workflows/build.yml) 找最近一次成功构建，下载 artifact（需登录 GitHub）。
 
 ---
 
@@ -103,8 +103,8 @@ WorkBuddy 桌宠「小鲸鱼娘」的 **非官方 Rust 原生移植版**，逐�
 
 ### 2. 克隆与依赖
 ```powershell
-git clone https://github.com/ClutchBear/workbuddy-whale-musume.git
-cd workbuddy-whale-musume
+git clone https://github.com/ClutchBear/workbuddy-whale-girl.git
+cd workbuddy-whale-girl
 ```
 首次 `cargo build` 会自动拉取 crates.io 依赖（windows 0.61 / image 0.25 / rusqlite 0.40 / serde 1），无需手动安装。
 
@@ -179,7 +179,7 @@ git push origin v0.3.0
 打出的 zip 结构等于 `dist/` 布局，外加许可声明与使用说明：
 
 ```
-workbuddy-whale-musume-v0.3.0-win64.zip
+workbuddy-whale-girl-v0.3.0-win64.zip
 ├── wb-pet.exe
 ├── wb-pet-bridge.exe            (Hook 通知桥，见第五节)
 ├── assets/                      (92 立绘 + 236 emoji)
@@ -291,7 +291,7 @@ cd dist
 ## 六、常见问题（FAQ）
 
 **Q：一定要自己装 Rust 编译吗？**
-不用。到 [Releases](https://github.com/ClutchBear/workbuddy-whale-musume/releases) 下载现成的 zip，解压双击即可，见[开头的下载说明](#直接下载免编译)。
+不用。到 [Releases](https://github.com/ClutchBear/workbuddy-whale-girl/releases) 下载现成的 zip，解压双击即可，见[开头的下载说明](#直接下载免编译)。
 
 **Q1：启动后什么都没有 / 立绘不显示？**
 确认 exe 旁边有 `assets/` 目录且非空。日志里会写「扫描到 N 张立绘」；为 0 就是路径不对。

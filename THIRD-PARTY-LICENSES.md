@@ -1,6 +1,6 @@
 # 第三方许可清单（THIRD-PARTY LICENSES）
 
-本文件列出 `workbuddy-whale-musume` 直接与间接使用的全部 Rust 依赖及其许可证。
+本文件列出 `workbuddy-whale-girl` 直接与间接使用的全部 Rust 依赖及其许可证。
 数据由 `cargo metadata` 生成，版本以 `Cargo.lock` 为准。
 
 ## 汇总

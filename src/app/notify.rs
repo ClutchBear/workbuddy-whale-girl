@@ -1,6 +1,6 @@
 //! 通知事件：轮询 `%LOCALAPPDATA%\wb-pet\events` 并弹出气泡 / 托盘提示。
 //!
-//! 协议见《workbuddy-whale-musume-Agent通知能力-设计清单 By WorkBuddy》§5 / §6：
+//! 协议见《workbuddy-whale-girl-Agent通知能力-设计清单 By WorkBuddy》§5 / §6：
 //! - bridge 写 `<unix_ms>_<seq>_<pid>.json`（tmp + rename），这里每 250ms 扫一次；
 //! - 消费后移入 `processed/`（保留最近 50 条）；
 //! - 节流：全局 2 秒下限；完成/中断 10 秒冷却；同会话 30 秒合并；

@@ -1,6 +1,6 @@
 //! wb-pet-bridge：把 WorkBuddy Hook 的 stdin JSON 变成事件文件，供桌宠消费。
 //!
-//! 设计要点（见《workbuddy-whale-musume-Agent通知能力-设计清单 By WorkBuddy》§4/§5）：
+//! 设计要点（见《workbuddy-whale-girl-Agent通知能力-设计清单 By WorkBuddy》§4/§5）：
 //! - `windows_subsystem = "windows"`：GUI 宿主 spawn 控制台程序会闪黑窗。
 //! - 自包含：只用 serde_json + std，不依赖主程序模块（项目无 lib target，bin 间不能共享模块）。
 //! - 隐私红线：只取枚举与 ID（`session_id` 截前 16 位、`cwd` 只取末级目录名），

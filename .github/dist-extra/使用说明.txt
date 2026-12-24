@@ -68,7 +68,7 @@ A: 要点在立绘「不透明」的地方。透明区域是点击穿透的。
 
 Q: 杀毒软件报警？
 A: 这是 Rust 编译的无签名 exe，部分杀软对未签名程序会误报。
-   源码在 https://github.com/ClutchBear/workbuddy-whale-musume ，可自行编译比对。
+   源码在 https://github.com/ClutchBear/workbuddy-whale-girl ，可自行编译比对。
 
 Q: 想换立绘？
 A: 直接替换 assets\ 里的 .webp 文件即可，不用重新编译。
@@ -124,7 +124,7 @@ Windows 10 / 11 64 位。自动适配 DPI（Per-Monitor V2）、支持多显示�
         MIT，Copyright (c) 2026 Sutera-Diffusus
         （全套立绘与任务/成就/台词数据来自上游，原始声明见 LICENSE-upstream）
 
-  本移植：https://github.com/ClutchBear/workbuddy-whale-musume
+  本移植：https://github.com/ClutchBear/workbuddy-whale-girl
         MIT，Copyright (c) 2026 ClutchBear
 
   emoji 图标：Twemoji — https://github.com/jdecked/twemoji （MIT）

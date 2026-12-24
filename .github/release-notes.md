@@ -1,6 +1,6 @@
 ## 下载
 
-**`workbuddy-whale-musume-*-win64.zip`** —— 解压即用，不需要装 Rust、不需要编译器。
+**`workbuddy-whale-girl-*-win64.zip`** —— 解压即用，不需要装 Rust、不需要编译器。
 
 1. 解压到任意位置（例如 `D:\wb-pet\`）
 2. 双击 `wb-pet.exe`
@@ -31,4 +31,4 @@ MIT。这是**非官方移植版**，与上游作者无隶属关系。
 - 上游：[dsh-whale-musume](https://github.com/Sutera-Diffusus/dsh-whale-musume)（MIT，Copyright (c) 2026 Sutera-Diffusus）——全套立绘与任务/成就/台词数据来自上游
 - emoji 图标：[Twemoji](https://github.com/jdecked/twemoji)（MIT）
 
-完整归属见仓库 [README](https://github.com/ClutchBear/workbuddy-whale-musume#七许可与致谢)。
+完整归属见仓库 [README](https://github.com/ClutchBear/workbuddy-whale-girl#七许可与致谢)。
