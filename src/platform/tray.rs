@@ -7,6 +7,8 @@
 use super::*;
 
 pub(crate) const WM_TRAY: u32 = 0x8000 + 2;
+/// 点击托盘通知气泡时 `WM_TRAY` 的 lParam（`WM_USER + 5`）
+pub(crate) const TRAY_BALLOON_CLICK: u32 = 0x0405;
 
 /* ============================ 托盘 ============================ */
 

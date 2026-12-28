@@ -224,6 +224,12 @@ pub(crate) unsafe fn wnd_proc_locked(mut app: std::sync::MutexGuard<App>, hwnd: 
                     drop(app); // 同上：模态菜单期间放锁
                     show_menu_and_dispatch(hwnd, pt.x, pt.y);
                 }
+                // 点击托盘通知（任务完成/失败/中断/待确认）：切回 WorkBuddy 主窗口
+                e if e == TRAY_BALLOON_CLICK => {
+                    drop(a);
+                    drop(app); // 跨进程置前会同步等目标线程，先放锁避免死锁
+                    activate_workbuddy();
+                }
                 _ => {}
             }
             return LRESULT(0);

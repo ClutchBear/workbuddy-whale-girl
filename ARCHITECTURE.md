@@ -75,10 +75,11 @@
 
 | 文件 | 行数 | 唯一职责 | 关键约束 |
 |---|---:|---|---|
-| `platform/mod.rs` | 65 | 时间 `now_ms`、显示器工作区 `work_area`、默认落点 `default_pos`、单实例互斥体等基础工具 | 业务代码里仍有直接 Win32 `unsafe` 块，下沉属下一档重构 |
+| `platform/mod.rs` | 67 | 时间 `now_ms`、显示器工作区 `work_area`、默认落点 `default_pos`、单实例互斥体等基础工具 | 业务代码里仍有直接 Win32 `unsafe` 块，下沉属下一档重构 |
 | `platform/menu.rs` | 55 | 右键菜单 `show_menu` 与菜单项 id（`M_*`） | `TrackPopupMenu` 前 `SetForegroundWindow`、后 `PostMessage(WM_NULL)`；返回选中 id（0=取消） |
 | `platform/autostart.rs` | 102 | 开机自启：读写 `HKCU\...\Run` 的 `WorkBuddyPet` 值（`is_enabled` / `set_enabled`） | 只写 HKCU（免管理员）；值带引号存当前 exe 路径；开关状态以注册表实际为准（`AppState::load` 同步） |
-| `platform/tray.rs` | 141 | 托盘图标：`add_tray` / `update_tray` / `toast_tray`（`NIF_INFO`）/ 从 `assets/emoji/*.png` 生成 HICON | 只吃姿势名等纯参数；`WM_TRAY = 0x8002` |
+| `platform/tray.rs` | 143 | 托盘图标：`add_tray` / `update_tray` / `toast_tray`（`NIF_INFO`）/ 从 `assets/emoji/*.png` 生成 HICON | 只吃姿势名等纯参数；`WM_TRAY = 0x8002`；`TRAY_BALLOON_CLICK = 0x0405`（点通知气泡时 `WM_TRAY` 的 lParam） |
+| `platform/focus.rs` | 113 | 激活 WorkBuddy 主窗口 `activate_workbuddy`：枚举顶层窗找 `WorkBuddy-app.exe` 的 `Chrome_WidgetWin_1`（标题优先 `WorkBuddy`），最小化/隐藏则恢复，再 `AttachThreadInput`+`SetForegroundWindow` 置前 | 点击托盘通知时调用；被前台锁挡住时 Alt 轻敲 + `SwitchToThisWindow` 兜底；找不到窗口只记日志 `notify-click: 未找到 WorkBuddy 主窗口` |
 
 ### 2.3 应用层 `src/app/`（App 定义在 `mod.rs`，子模块 `use super::*`）
 
@@ -97,7 +98,7 @@
 | `app/tick.rs` | 360 | 主循环 `tick`：气泡/粒子/情绪到期、状态机推进、工作开始/完成、待机大动作、主动关怀、天气定时、自动存档 | 33ms 一帧；只做轻量活，重活（网络/解码）甩后台线程；每日任务在采样层已过滤，状态机只见普通会话；`waiting`/`work-pat`/`work-ram` 心情可在 `tool` 状态盖过工作姿势；临时心情生效时不触发待机随机大动作；待确认期间（`evt_perm_since>0`）跳过状态机/完成/闲聊气泡 |
 | `app/paint.rs` | 255 | `redraw`：按 `Page` 分派绘制、`present`（`UpdateLayeredWindow`）、`is_light`、`max_scroll` | 列表页固定浅色主题，宠物页跟随系统深浅色；重绘时重建 `hits` |
 | `app/physics.rs` | 108 | 拖拽速度采样 `velocity`、惯性步进 `step_inertia`、松手回弹 `apply_release`、缓动函数 | 拖拽位移只记非零 delta（松手瞬间系统会补同位置 move） |
-| `app/wndproc.rs` | 377 | 窗口过程：重入守卫 `wnd_proc`、消息分发 `wnd_proc_dispatch` / `wnd_proc_locked`、`show_menu_and_dispatch` | 任何 `on_command` / 模态菜单相关改动必读 §3.2 与铁律 8、9 |
+| `app/wndproc.rs` | 383 | 窗口过程：重入守卫 `wnd_proc`、消息分发 `wnd_proc_dispatch` / `wnd_proc_locked`、`show_menu_and_dispatch` | 任何 `on_command` / 模态菜单相关改动必读 §3.2 与铁律 8、9；`WM_TRAY`：左键显隐、右键菜单、`TRAY_BALLOON_CLICK` → `activate_workbuddy()`（先放 APP 锁） |
 
 ### 2.4 领域与数据层
 
@@ -206,7 +207,7 @@ redraw() → Canvas::clear → 按 Page 分派绘制（draw_pet / draw_settings 
 | **点击分区（头/肚/尾）与连击** | `app/interact.rs` `on_click_mascot` + `core.rs` `hit_zone` | 三连 2s 滑动窗、2600ms 冷却、2200ms 庆祝期 |
 | **投喂 / 戳 / 夸夸 的台词与表情** | `app/interact.rs` `feed` / `poke` / `praise` | 对应菜单 id `M_FEED/M_POKE/M_PRAISE` |
 | **右键菜单项 / 顺序 / 文案** | `platform/menu.rs`（`M_*` 与 `AppendMenuW`）+ `app/interact.rs` `on_command` | 两边必须同步改；菜单 id 4/5/6 已弃用不复用 |
-| **托盘图标 / 提示文案 / 托盘通知** | `platform/tray.rs`（`update_tray` / `tray_label` / `toast_tray`） | `NIF_INFO` 通知；受系统 ToastEnabled 总开关约束 |
+| **托盘图标 / 提示文案 / 托盘通知** | `platform/tray.rs`（`update_tray` / `tray_label` / `toast_tray`） | `NIF_INFO` 通知；受系统 ToastEnabled 总开关约束；点击通知气泡（`TRAY_BALLOON_CLICK`）→ `platform/focus.rs` `activate_workbuddy` 切回 WorkBuddy 主窗口 |
 | **设置页开关项 / 分组 / 布局** | `render.rs` `draw_settings`（`groups` 数组：陪伴表现 / 系统 / 天气）+ `app/pointer.rs` 的 `match` | 两处都要改，缺一处开关点了没反应；`is_switch` 列表同步；新增分组后 `app/paint.rs` `max_scroll` 的内容底要重算 |
 | **开机自启** | `platform/autostart.rs`（`is_enabled` / `set_enabled`）+ `state.rs` `Settings.autostart` + `pointer.rs` 的 `autostart` 分支 | 写 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 值 `WorkBuddyPet`；`AppState::load` 时用注册表实际状态覆盖存档值 |
 | **设置项默认值 / 新增字段** | `state.rs` `Settings`（`Default` 实现） | **新字段必须加 `#[serde(default)]`**（`Settings` 没有容器级默认，缺字段会让整个存档反序列化失败退回默认）；改完在设置页加行时同步 `render.rs` |

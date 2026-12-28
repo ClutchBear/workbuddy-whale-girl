@@ -7,10 +7,12 @@
 #![allow(unused_imports)]
 
 pub(crate) mod autostart;
+mod focus;
 mod menu;
 mod tray;
 
 pub(crate) use autostart::*;
+pub(crate) use focus::*;
 pub(crate) use menu::*;
 pub(crate) use tray::*;
 
