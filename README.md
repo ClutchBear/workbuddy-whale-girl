@@ -85,7 +85,7 @@ WorkBuddy 桌宠「小鲸鱼娘」的 **非官方 Rust 原生移植版**，逐�
 ### 4. Agent 通知（可选）
 - 配合 `wb-pet-bridge.exe` 监听 WorkBuddy Hook：任务**完成 / 失败 / 中断 / 待确认**时弹气泡 + 切对应立绘 + 系统托盘通知（实测事件写入到气泡 96~245ms）
 - 托盘通知标题为「鲸鱼娘 · 任务完成啦 ✅」（失败 / 中断 / 待确认同格式），下一行是**任务对话的名字**（DB 会话标题，如「检查本地Rust环境」）
-- **点击通知切回 WorkBuddy**：点托盘通知（完成 / 失败 / 中断 / 待确认都生效）会恢复并前置 WorkBuddy 主窗口——切去浏览器等软件时，点通知即可回到任务窗口（最小化也会恢复）
+- **点击通知切回 WorkBuddy**：点托盘通知（完成 / 失败 / 中断 / 待确认都生效）会恢复并前置 WorkBuddy 主窗口——切去浏览器等软件时，点通知即可回到任务窗口（最小化也会恢复）；多个任务标签同时开着时，还会**直接切到这条通知对应的那个任务标签**（不再停在最后打开的那个）
 - **右键菜单入口**：「安装 Hook」「卸载 Hook」「集成状态」「测试通知」四项直接操作，不必敲命令行（安装 / 卸载幂等、改写 `settings.json` 前自动备份）
 - **测试通知不受节流**：右键「测试通知」写一条带 `"test": true` 的假完成事件，约 1 秒内弹「任务完成啦 ✅」气泡 + 托盘通知（正文「测试通知」）；连点每次都弹，不占通知冷却额度
 - **每日任务完全不影响宠物**：后台自动化会话（`每日任务` 空间）在采样阶段就被过滤掉（不进状态机、不计数、不当标题），宠物不切工作状态、不弹气泡、不播动作、不弹托盘通知，也不占用量/任务统计
@@ -242,7 +242,7 @@ cd dist
 
 - **节流**：全局 2 秒下限；完成 / 中断 10 秒冷却；同一会话 30 秒内合并；审批 / 失败不受完成冷却限制。
 - **托盘通知样式**（参照 WorkBuddy 通知）：标题为「鲸鱼娘 · <气泡文案>」（完成即「鲸鱼娘 · 任务完成啦 ✅」），正文下一行是任务对话的名字——按事件里的 `session_id` 前缀查 `workbuddy.db` 的 `sessions` 标题（优先 `custom_title`）；查不到标题时退回 `cwd` 末级目录名，测试通知显示「测试通知」。
-- **点击通知切回 WorkBuddy 窗口**：点击托盘通知气泡（`WM_TRAY` 的 lParam=`TRAY_BALLOON_CLICK`=0x0405）调用 `platform/focus.rs` `activate_workbuddy`：枚举顶层窗口，按「exe 名含 workbuddy 且非桌宠自己 + 类 `Chrome_WidgetWin_1` + 非空标题（优先 `WorkBuddy`）」找主窗口，`IsIconic` 则 `ShowWindow(SW_RESTORE)`，再 `AttachThreadInput` + `SetForegroundWindow` 置前；仍被 Windows 前台锁挡住时用 Alt 轻敲解除锁定 + `SwitchToThisWindow` 兜底。处理前先释放 APP 锁（跨进程置前会同步等目标线程）。
+- **点击通知切回 WorkBuddy 窗口**：点击托盘通知气泡（`WM_TRAY` 的 lParam=`TRAY_BALLOON_CLICK`=0x0405）调用 `platform/focus.rs` `activate_workbuddy`：枚举顶层窗口，按「exe 名含 workbuddy 且非桌宠自己 + 类 `Chrome_WidgetWin_1` + 非空标题（优先 `WorkBuddy`）」找主窗口，`IsIconic` 则 `ShowWindow(SW_RESTORE)`，再 `AttachThreadInput` + `SetForegroundWindow` 置前；仍被 Windows 前台锁挡住时用 Alt 轻敲解除锁定 + `SwitchToThisWindow` 兜底。处理前先释放 APP 锁（跨进程置前会同步等目标线程）。**切到对应任务标签**：通知弹出时 `notify.rs` 记下该会话完整 ID（事件里只有 16 位前缀，按 DB 反查）到 `notify_click_sid`；点击时 `focus.rs` 用最小 WebSocket 客户端连 WorkBuddy 的远程调试端口 `127.0.0.1:9222`（仅回环），发 `Runtime.evaluate` 派发官方深链事件 `workbuddy:internal-deeplink`（`workbuddy://chat/<会话ID>`），与 WorkBuddy 自己任务通知的跳转路径一致；连不上/失败只记日志并保留「仅置前窗口」兜底。
 - **每日任务完全不参与状态机**：会话属于后台自动化（`is_background_automation=1`）或 `cwd` 末级目录为 `每日任务` 时，DB 采样（`sample.rs`）直接跳过该行——不计数、不进 `working_sessions`、不参与标题选取，宠物不会因此切工作状态、不播任何动作、不弹气泡；Hook 路径（`notify.rs`）同样跳过通知（日志记「每日任务会话，跳过通知」）且不占节流额度。其他会话正常工作 / 完成不受影响。
 - **测试通知不受节流**：右键「测试通知」与 `wb-pet-bridge --test-notify` 写的事件带 `"test": true`，连点每次都弹，也不占节流额度。
 - **静默挂起看门狗**：断网或模型无响应时 WorkBuddy 不会发出任何 Hook 事件（`StopFailure` 仅在宿主明确报错时触发）。`PreToolUse` 心跳在每次工具调用时刷新计时；桌宠在 DB 仍为 `working` 且距上次心跳超过 5 分钟（`WORKBUDDY_PET_STALL_MS` 可调）时，弹一次「好像卡住了，要不要看一眼？⏳」+ `waiting` 立绘 + 托盘提示（`NIIF_WARNING`），**每轮最多一次**（收到 `Stop`/`StopFailure` 或本轮结束复位）。只提示「可能卡住」，不断定为失败——模型长思考或长工具调用也会静默。

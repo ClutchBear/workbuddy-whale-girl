@@ -129,6 +129,19 @@ fn lookup_session(session: &str, cwd_name: &str) -> (Option<String>, bool) {
     (title, daily)
 }
 
+/// 记下最近一次托盘通知对应的完整会话 ID（事件里只带 16 位前缀，按库补全）。
+/// 点通知时 `wndproc` 用它切回对应任务标签；会话为空/查不到时清掉（只置前窗口）。
+fn remember_click_target(app: &mut App, session_prefix: &str) {
+    if session_prefix.is_empty() {
+        app.notify_click_sid.clear();
+        return;
+    }
+    match resolve_session_id(session_prefix) {
+        Some(full) => app.notify_click_sid = full,
+        None => app.notify_click_sid.clear(),
+    }
+}
+
 /// 单条事件 → 姿势 / 气泡 / 托盘。
 fn handle_event(app: &mut App, txt: &str, now: i64) {
     let v: serde_json::Value = match serde_json::from_str(txt) {
@@ -255,6 +268,7 @@ fn handle_event(app: &mut App, txt: &str, now: i64) {
         })
     };
     logf(&format!("events: toast title={} body={}", toast_title, toast_body));
+    remember_click_target(app, &session);
     if toast_on() {
         toast_tray(app.hwnd, pose, tray_title, &toast_title, &toast_body, flags);
     }
@@ -515,6 +529,8 @@ pub(crate) fn keep_perm_wait(app: &mut App, now: i64) {
     if now - app.evt_perm_toast_at >= PERM_TOAST_REPEAT_MS {
         app.evt_perm_toast_at = now;
         logf("perm-wait: 重弹托盘通知（通知常驻，系统气球自动消失后补弹）");
+        let perm_sess = app.evt_perm_sess.clone();
+        remember_click_target(app, &perm_sess);
         if toast_on() {
             let tray_title = "鲸鱼娘 · 等待确认";
             let toast_title = format!("鲸鱼娘 · {}", PERM_LINE);
@@ -576,6 +592,7 @@ fn on_perm_wait(app: &mut App, session: &str, now: i64) {
     }
     set_bubble(app, line, now);
     set_mood(app, "waiting", now + 3_000, true);
+    remember_click_target(app, session);
     if toast_on() {
         toast_tray(app.hwnd, "waiting", tray_title, &toast_title, &toast_body, NIIF_WARNING.0);
     }
@@ -619,6 +636,7 @@ pub(crate) fn check_stalled(app: &mut App, now: i64) {
     let title = "鲸鱼娘 · 可能卡住了";
     set_bubble(app, line, now);
     set_mood(app, "waiting", now + 3_000, true);
+    app.notify_click_sid.clear(); // 看门狗提示不带具体会话：点击只置前窗口
     if toast_on() {
         toast_tray(app.hwnd, "waiting", title, title, line, NIIF_WARNING.0);
     }

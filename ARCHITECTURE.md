@@ -79,16 +79,16 @@
 | `platform/menu.rs` | 55 | 右键菜单 `show_menu` 与菜单项 id（`M_*`） | `TrackPopupMenu` 前 `SetForegroundWindow`、后 `PostMessage(WM_NULL)`；返回选中 id（0=取消） |
 | `platform/autostart.rs` | 102 | 开机自启：读写 `HKCU\...\Run` 的 `WorkBuddyPet` 值（`is_enabled` / `set_enabled`） | 只写 HKCU（免管理员）；值带引号存当前 exe 路径；开关状态以注册表实际为准（`AppState::load` 同步） |
 | `platform/tray.rs` | 143 | 托盘图标：`add_tray` / `update_tray` / `toast_tray`（`NIF_INFO`）/ 从 `assets/emoji/*.png` 生成 HICON | 只吃姿势名等纯参数；`WM_TRAY = 0x8002`；`TRAY_BALLOON_CLICK = 0x0405`（点通知气泡时 `WM_TRAY` 的 lParam） |
-| `platform/focus.rs` | 113 | 激活 WorkBuddy 主窗口 `activate_workbuddy`：枚举顶层窗找 `WorkBuddy-app.exe` 的 `Chrome_WidgetWin_1`（标题优先 `WorkBuddy`），最小化/隐藏则恢复，再 `AttachThreadInput`+`SetForegroundWindow` 置前 | 点击托盘通知时调用；被前台锁挡住时 Alt 轻敲 + `SwitchToThisWindow` 兜底；找不到窗口只记日志 `notify-click: 未找到 WorkBuddy 主窗口` |
+| `platform/focus.rs` | 370 | 激活 WorkBuddy 主窗口 `activate_workbuddy(session_id)`：枚举顶层窗找 `WorkBuddy-app.exe` 的 `Chrome_WidgetWin_1`（标题优先 `WorkBuddy`），最小化/隐藏则恢复，再 `AttachThreadInput`+`SetForegroundWindow` 置前；`session_id` 非空时再切到对应任务标签：最小 WebSocket 客户端连 `127.0.0.1:9222`（WorkBuddy 主进程的 `--remote-debugging-port`），`Runtime.evaluate` 派发 `workbuddy:internal-deeplink` 自定义事件（`workbuddy://chat/<会话ID>`） | 点击托盘通知时调用；被前台锁挡住时 Alt 轻敲 + `SwitchToThisWindow` 兜底；找不到窗口只记日志 `notify-click: 未找到 WorkBuddy 主窗口`；CDP 失败只记 `notify-click: 切换任务标签失败（…），仅置前窗口`，不影响窗口置前 |
 
 ### 2.3 应用层 `src/app/`（App 定义在 `mod.rs`，子模块 `use super::*`）
 
 | 文件 | 行数 | 唯一职责 | 关键约束 |
 |---|---:|---|---|
-| `app/mod.rs` | 219 | `App` 结构体（约 80 个字段，保持扁平）、消息常量、`APP: OnceLock<Mutex<App>>`、重入守卫 `WND_PROC_IN` | 子模块是 `App` 定义处的后代模块，天然能访问私有字段，**不要给字段逐个加 `pub`** |
-| `app/boot.rs` | 241 | `run()`：panic 钩子 → 单实例互斥体 → DPI 感知 → 资源/窗口/托盘 → 采样线程 + 33ms 定时器 → 消息循环；`on_startup` 开场问候与节日换装 | 互斥体句柄刻意不关闭（进程活着 = 持锁）；`WS_EX_LAYERED \| WS_EX_TOPMOST \| WS_EX_TOOLWINDOW`，**不加 `WS_EX_NOACTIVATE`** |
-| `app/sample.rs` | 121 | 只读采样 `%USERPROFILE%\.workbuddy\workbuddy.db` 的 `sessions` 表 → `Status`（`working_sessions` 明细 / `working_active`）；`refresh_active(app, now)` 判活；`open_db_ro()` 供 notify 复用 | `SQLITE_OPEN_READ_ONLY`，连不上降级 `immutable=1`；**绝不写库**；`WORKBUDDY_DB` 可覆盖；判活 = 单条 working 会话「DB `updated_at` 在 10 分钟内」**或**「该会话 2 分钟内（`HOOK_ALIVE_MS`）有 Hook 心跳」——长任务中 WorkBuddy 常不刷新 `updated_at`，只看 DB 会把真在跑的任务误判悬挂；幽灵行两路都没有仍被排除；**每日任务（`is_background_automation!=0` 或 cwd 末级「每日任务」）在采样时直接跳过**：不计数、不进 `working_sessions`、不当标题，对状态机完全不可见 |
-| `app/notify.rs` | 759 | Hook 事件消费：每 250ms 扫事件目录 → 节流 → 气泡/立绘/托盘；静默挂起看门狗；待审批兜底（尾随 WorkBuddy 会话日志读 `WAITING_FOR_PERMISSION` / `from=waiting_for_permission`）；菜单「集成状态/测试通知/安装 Hook/卸载 Hook」的后端 | 只读事件文件的枚举与 ID；`processed/` 保留 50 条；看门狗每轮最多一次；托盘通知标题「鲸鱼娘 · <文案>」+ 正文会话标题（`lookup_session`）；每日任务会话跳过；日志轮转（`.old.log`）按新文件从末尾接入、不重放历史；`perm-wait` 关键行不受 TRACE 开关影响；待审批通知常驻（`keep_perm_wait`：气泡续期、`waiting` 立绘保持、托盘通知每 7 秒静音补弹），离开条件=日志离开行 / 同会话恢复活动 / 会话终态 / 15 分钟兜底；待审批托盘通知改为与任务完成同构——标题「鲸鱼娘 · 需要你确认一下 ⚠️」+ 正文当前任务名（`perm_task_name`：待确认会话标题 → 活跃 working 会话标题 → cwd → 短 ID）；`WORKBUDDY_PET_NOTIFY/TOAST/STALL_MS/LOGROOT` 可调；`activity` 事件按 `session_id` 记 `evt_sess_active` 供判活，终态事件（`completed`/`failed`/`interrupted`）把该会话移出 |
+| `app/mod.rs` | 221 | `App` 结构体（约 80 个字段，保持扁平）、消息常量、`APP: OnceLock<Mutex<App>>`、重入守卫 `WND_PROC_IN` | 子模块是 `App` 定义处的后代模块，天然能访问私有字段，**不要给字段逐个加 `pub`** |
+| `app/boot.rs` | 245 | `run()`：panic 钩子 → 单实例互斥体 → DPI 感知 → 资源/窗口/托盘 → 采样线程 + 33ms 定时器 → 消息循环；`on_startup` 开场问候与节日换装 | 互斥体句柄刻意不关闭（进程活着 = 持锁）；`WS_EX_LAYERED \| WS_EX_TOPMOST \| WS_EX_TOOLWINDOW`，**不加 `WS_EX_NOACTIVATE`** |
+| `app/sample.rs` | 136 | 只读采样 `%USERPROFILE%\.workbuddy\workbuddy.db` 的 `sessions` 表 → `Status`（`working_sessions` 明细 / `working_active`）；`refresh_active(app, now)` 判活；`open_db_ro()` 供 notify 复用 | `SQLITE_OPEN_READ_ONLY`，连不上降级 `immutable=1`；**绝不写库**；`WORKBUDDY_DB` 可覆盖；判活 = 单条 working 会话「DB `updated_at` 在 10 分钟内」**或**「该会话 2 分钟内（`HOOK_ALIVE_MS`）有 Hook 心跳」——长任务中 WorkBuddy 常不刷新 `updated_at`，只看 DB 会把真在跑的任务误判悬挂；幽灵行两路都没有仍被排除；**每日任务（`is_background_automation!=0` 或 cwd 末级「每日任务」）在采样时直接跳过**：不计数、不进 `working_sessions`、不当标题，对状态机完全不可见 |
+| `app/notify.rs` | 779 | Hook 事件消费：每 250ms 扫事件目录 → 节流 → 气泡/立绘/托盘；静默挂起看门狗；待审批兜底（尾随 WorkBuddy 会话日志读 `WAITING_FOR_PERMISSION` / `from=waiting_for_permission`）；菜单「集成状态/测试通知/安装 Hook/卸载 Hook」的后端 | 只读事件文件的枚举与 ID；`processed/` 保留 50 条；看门狗每轮最多一次；托盘通知标题「鲸鱼娘 · <文案>」+ 正文会话标题（`lookup_session`）；每日任务会话跳过；日志轮转（`.old.log`）按新文件从末尾接入、不重放历史；`perm-wait` 关键行不受 TRACE 开关影响；待审批通知常驻（`keep_perm_wait`：气泡续期、`waiting` 立绘保持、托盘通知每 7 秒静音补弹），离开条件=日志离开行 / 同会话恢复活动 / 会话终态 / 15 分钟兜底；待审批托盘通知改为与任务完成同构——标题「鲸鱼娘 · 需要你确认一下 ⚠️」+ 正文当前任务名（`perm_task_name`：待确认会话标题 → 活跃 working 会话标题 → cwd → 短 ID）；`WORKBUDDY_PET_NOTIFY/TOAST/STALL_MS/LOGROOT` 可调；`activity` 事件按 `session_id` 记 `evt_sess_active` 供判活，终态事件（`completed`/`failed`/`interrupted`）把该会话移出 |
 | `app/speech.rs` | 78 | 台词挑选、打字机气泡（`type_delay` / `start_typing`）、姿势与情绪切换（`set_pose` / `set_mood`）、换装动画状态 `Swap` | `set_bubble` 立即整句显示，`start_typing` 才逐字；换装两段 140ms + 480ms |
 | `app/events.rs` | 60 | 养成事件入口（`apply_event` / `push_quest` / `check_usage_achievements` 已停用为空实现）+ **主动关怀** `maybe_proactive` | 养成三函数保留空实现，调用点无需改动；主动关怀仍生效 |
 | `app/fx.rs` | 35 | 头顶大表情 `burst` 与粒子 `spawn_particles` | 粒子受 `settings.particles` 开关控制；burst 最多 6 个 |
@@ -98,7 +98,7 @@
 | `app/tick.rs` | 360 | 主循环 `tick`：气泡/粒子/情绪到期、状态机推进、工作开始/完成、待机大动作、主动关怀、天气定时、自动存档 | 33ms 一帧；只做轻量活，重活（网络/解码）甩后台线程；每日任务在采样层已过滤，状态机只见普通会话；`waiting`/`work-pat`/`work-ram` 心情可在 `tool` 状态盖过工作姿势；临时心情生效时不触发待机随机大动作；待确认期间（`evt_perm_since>0`）跳过状态机/完成/闲聊气泡 |
 | `app/paint.rs` | 255 | `redraw`：按 `Page` 分派绘制、`present`（`UpdateLayeredWindow`）、`is_light`、`max_scroll` | 列表页固定浅色主题，宠物页跟随系统深浅色；重绘时重建 `hits` |
 | `app/physics.rs` | 108 | 拖拽速度采样 `velocity`、惯性步进 `step_inertia`、松手回弹 `apply_release`、缓动函数 | 拖拽位移只记非零 delta（松手瞬间系统会补同位置 move） |
-| `app/wndproc.rs` | 383 | 窗口过程：重入守卫 `wnd_proc`、消息分发 `wnd_proc_dispatch` / `wnd_proc_locked`、`show_menu_and_dispatch` | 任何 `on_command` / 模态菜单相关改动必读 §3.2 与铁律 8、9；`WM_TRAY`：左键显隐、右键菜单、`TRAY_BALLOON_CLICK` → `activate_workbuddy()`（先放 APP 锁） |
+| `app/wndproc.rs` | 384 | 窗口过程：重入守卫 `wnd_proc`、消息分发 `wnd_proc_dispatch` / `wnd_proc_locked`、`show_menu_and_dispatch` | 任何 `on_command` / 模态菜单相关改动必读 §3.2 与铁律 8、9；`WM_TRAY`：左键显隐、右键菜单、`TRAY_BALLOON_CLICK` → 先取 `notify_click_sid` 再放 APP 锁，调 `activate_workbuddy(&sid)` |
 
 ### 2.4 领域与数据层
 
@@ -207,7 +207,7 @@ redraw() → Canvas::clear → 按 Page 分派绘制（draw_pet / draw_settings 
 | **点击分区（头/肚/尾）与连击** | `app/interact.rs` `on_click_mascot` + `core.rs` `hit_zone` | 三连 2s 滑动窗、2600ms 冷却、2200ms 庆祝期 |
 | **投喂 / 戳 / 夸夸 的台词与表情** | `app/interact.rs` `feed` / `poke` / `praise` | 对应菜单 id `M_FEED/M_POKE/M_PRAISE` |
 | **右键菜单项 / 顺序 / 文案** | `platform/menu.rs`（`M_*` 与 `AppendMenuW`）+ `app/interact.rs` `on_command` | 两边必须同步改；菜单 id 4/5/6 已弃用不复用 |
-| **托盘图标 / 提示文案 / 托盘通知** | `platform/tray.rs`（`update_tray` / `tray_label` / `toast_tray`） | `NIF_INFO` 通知；受系统 ToastEnabled 总开关约束；点击通知气泡（`TRAY_BALLOON_CLICK`）→ `platform/focus.rs` `activate_workbuddy` 切回 WorkBuddy 主窗口 |
+| **托盘图标 / 提示文案 / 托盘通知** | `platform/tray.rs`（`update_tray` / `tray_label` / `toast_tray`） | `NIF_INFO` 通知；受系统 ToastEnabled 总开关约束；点击通知气泡（`TRAY_BALLOON_CLICK`）→ `platform/focus.rs` `activate_workbuddy(&notify_click_sid)`：切回 WorkBuddy 主窗口并切到该通知对应的任务标签（`notify.rs` 弹通知时把会话完整 ID 存进 `notify_click_sid`，事件里只有 16 位前缀按 DB 反查；标签跳转走 CDP 派发 `workbuddy://chat/<ID>` 深链事件） |
 | **设置页开关项 / 分组 / 布局** | `render.rs` `draw_settings`（`groups` 数组：陪伴表现 / 系统 / 天气）+ `app/pointer.rs` 的 `match` | 两处都要改，缺一处开关点了没反应；`is_switch` 列表同步；新增分组后 `app/paint.rs` `max_scroll` 的内容底要重算 |
 | **开机自启** | `platform/autostart.rs`（`is_enabled` / `set_enabled`）+ `state.rs` `Settings.autostart` + `pointer.rs` 的 `autostart` 分支 | 写 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 值 `WorkBuddyPet`；`AppState::load` 时用注册表实际状态覆盖存档值 |
 | **设置项默认值 / 新增字段** | `state.rs` `Settings`（`Default` 实现） | **新字段必须加 `#[serde(default)]`**（`Settings` 没有容器级默认，缺字段会让整个存档反序列化失败退回默认）；改完在设置页加行时同步 `render.rs` |

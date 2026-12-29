@@ -206,6 +206,8 @@ pub(crate) struct App {
     evt_perm_toast_at: i64,
     evt_perm_sess: String,
     evt_perm_body: String,
+    /// 最近一次托盘通知对应的完整会话 ID；点通知时据此切回对应任务标签
+    notify_click_sid: String,
 }
 
 pub(crate) static APP: OnceLock<Mutex<App>> = OnceLock::new();

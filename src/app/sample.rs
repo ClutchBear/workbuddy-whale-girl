@@ -67,6 +67,21 @@ pub(crate) fn open_db_ro() -> Option<rusqlite::Connection> {
         .ok()
 }
 
+/// 按会话 ID 前缀（事件里只带前 16 位）反查数据库里的完整 36 位 ID；
+/// 用于点通知时定位要切回的任务标签（`workbuddy://chat/<完整 ID>`）。
+pub(crate) fn resolve_session_id(prefix: &str) -> Option<String> {
+    if prefix.is_empty() {
+        return None;
+    }
+    let con = open_db_ro()?;
+    let mut q = con
+        .prepare("SELECT id FROM sessions WHERE substr(id,1,length(?1)) = ?1 LIMIT 1")
+        .ok()?;
+    let mut rows = q.query([prefix]).ok()?;
+    let row = rows.next().ok()??;
+    row.get::<_, String>(0).ok()
+}
+
 pub(crate) fn sample() -> Status {
     let now = now_ms();
     let mut st = Status { sampled_at: now, db_ok: false, ..Default::default() };
