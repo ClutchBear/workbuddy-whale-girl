@@ -847,8 +847,8 @@ pub fn draw_settings(cv: &mut Canvas, st: &AppState, th: Theme, scroll: i32, foc
     let mut y = top;
     let row_h = m(30);
 
-    // 分组：陪伴表现 / 系统 / 天气（小游戏与「日常与养成」入口已移除）
-    let groups: [(&str, &[(&str, &str, bool)]); 3] = [
+    // 分组：陪伴表现 / 系统 / 天气 / 关于（小游戏与「日常与养成」入口已移除）
+    let groups: [(&str, &[(&str, &str, bool)]); 4] = [
         ("陪伴表现", &[
             ("bubble", "台词气泡", st.settings.bubble),
             ("particles", "粒子效果", st.settings.particles),
@@ -865,6 +865,12 @@ pub fn draw_settings(cv: &mut Canvas, st: &AppState, th: Theme, scroll: i32, foc
             ("weather_city", &format!("城市：{} ▸点击输入", if st.settings.weather_city.is_empty() { "（未设置）".to_string() } else { st.settings.weather_city.clone() }), false),
             ("weather_test", "测 试 连 接", false),
         ]),
+        ("关于", &[
+            ("about_version", &format!("版本：v{}", crate::update::CURRENT), false),
+            ("auto_update", "自动更新（发现新版本时提示）", st.settings.auto_update),
+            ("check_update", "检 查 更 新", false),
+            ("github", "GitHub 地址 ▸点击打开", false),
+        ]),
     ];
 
     let mut idx = 0i32;
@@ -880,8 +886,8 @@ pub fn draw_settings(cv: &mut Canvas, st: &AppState, th: Theme, scroll: i32, foc
             let is_switch = matches!(*id,
                 "bubble" | "particles" | "night"
                 | "weather_fx" | "tool_pose" | "proactive" | "a11y"
-                | "autostart");
-            if *id == "weather_test" {
+                | "autostart" | "auto_update");
+            if matches!(*id, "weather_test" | "check_update") {
                 // 按钮样式：强调色底 + 白字居中，一眼看出可点
                 let bcol = th.accent();
                 cv.fill_round(m(10), y, m(WIN_W - 20), row_h - m(4), m(8), bcol);
@@ -1299,3 +1305,59 @@ fn draw_fx(cv: &mut Canvas, fx: &WeatherFx, t: f32, w: i32, h: i32, downgrade: b
 /// 未使用占位，避免 dead_code 警告
 #[allow(dead_code)]
 fn _unused(_b: HBRUSH, _r: RECT, _p: POINT) {}
+
+#[cfg(test)]
+mod settings_about_test {
+    use super::*;
+    use crate::state::AppState;
+
+    /// 离屏渲染设置页（滚到底）并导出 `_tmp/settings_about.bmp` 供人工核对「关于」分组
+    #[test]
+    fn settings_about_group_visible() {
+        let st = AppState::default();
+        let th = Theme { dark: false };
+        let mut cv = Canvas::new(WIN_W, WIN_H, 1.0).expect("canvas");
+        cv.clear();
+        let mut hits = Vec::new();
+        let cap = crate::app::max_scroll(Page::Settings, 1.0);
+        assert!(cap >= 558 - WIN_H + 8, "scroll cap {cap} 滚不到关于分组底部");
+        draw_settings(&mut cv, &st, th, cap, -1, &mut hits);
+        cv.finish();
+        for id in ["about_version", "auto_update", "check_update", "github"] {
+            let h = hits
+                .iter()
+                .find(|h| h.id == id)
+                .unwrap_or_else(|| panic!("缺少命中区 {id}"));
+            assert!(
+                h.y >= 0 && h.y + h.h <= WIN_H,
+                "{id} 滚动到底后不在可见区: y={} h={}",
+                h.y,
+                h.h
+            );
+        }
+        let dir = std::path::Path::new("_tmp");
+        let _ = std::fs::create_dir_all(dir);
+        let mut bytes = unsafe {
+            std::slice::from_raw_parts(cv.bits_ptr() as *const u8, (WIN_W * WIN_H * 4) as usize)
+        }
+        .to_vec();
+        for px in bytes.chunks_mut(4) {
+            px[3] = 255; // 导出给看图工具，alpha 拉满
+        }
+        let mut out = Vec::new();
+        out.extend_from_slice(b"BM");
+        out.extend_from_slice(&(14 + 40 + bytes.len() as u32).to_le_bytes());
+        out.extend_from_slice(&[0u8; 4]);
+        out.extend_from_slice(&54u32.to_le_bytes());
+        out.extend_from_slice(&40u32.to_le_bytes());
+        out.extend_from_slice(&WIN_W.to_le_bytes());
+        out.extend_from_slice(&(-WIN_H).to_le_bytes());
+        out.extend_from_slice(&1u16.to_le_bytes());
+        out.extend_from_slice(&32u16.to_le_bytes());
+        out.extend_from_slice(&0u32.to_le_bytes());
+        out.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
+        out.extend_from_slice(&[0u8; 16]);
+        out.extend_from_slice(&bytes);
+        std::fs::write(dir.join("settings_about.bmp"), &out).unwrap();
+    }
+}

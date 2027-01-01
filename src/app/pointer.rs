@@ -178,9 +178,88 @@ pub(crate) fn on_click_point(app: &mut App, x: i32, y: i32, now: i64) {
                     }
                 });
             }
+            "auto_update" => app.st.settings.auto_update = !app.st.settings.auto_update,
+            "check_update" => {
+                if app.update_busy {
+                    set_bubble(app, "正在检查更新，稍等一下～", now);
+                } else {
+                    spawn_update_check(app, now, true);
+                }
+            }
+            "github" => {
+                if crate::platform::open_url(crate::update::REPO_URL) {
+                    set_bubble(app, "已在浏览器打开 GitHub 仓库～", now);
+                } else {
+                    logf_force("github: 打开浏览器失败");
+                    set_bubble(app, "打开浏览器失败，地址：github.com/ClutchBear/workbuddy-whale-girl", now);
+                }
+            }
             _ => {}
         }
         app.st.touch();
         return;
+    }
+}
+
+/// 启动一次检查更新（后台线程，结果经 UPDATE_OUT + WM_UPDATE_DONE 回填）
+pub(crate) fn spawn_update_check(app: &mut App, now: i64, manual: bool) {
+    app.update_busy = true;
+    if manual {
+        set_bubble(app, "正在检查更新，等一下哈～", now);
+        redraw(app);
+    }
+    let hwnd_val = app.hwnd.0 as isize;
+    logf_force(&format!("update: check start (manual={manual})"));
+    std::thread::spawn(move || {
+        let r = match crate::update::check_latest() {
+            Ok(v) => {
+                if crate::update::is_newer(&v, crate::update::CURRENT) {
+                    UpdateCheck::Newer(v)
+                } else {
+                    UpdateCheck::Latest(v)
+                }
+            }
+            Err(e) => UpdateCheck::Failed(e),
+        };
+        logf_force(&format!(
+            "update: check done -> {}",
+            match &r {
+                UpdateCheck::Newer(v) => format!("newer {v}"),
+                UpdateCheck::Latest(v) => format!("latest {v}"),
+                UpdateCheck::Failed(e) => format!("failed: {e}"),
+            }
+        ));
+        if let Ok(mut slot) = UPDATE_OUT.lock() {
+            *slot = Some((r, manual));
+        }
+        unsafe {
+            let _ = PostMessageW(Some(HWND(hwnd_val as *mut _)), WM_UPDATE_DONE, WPARAM(0), LPARAM(0));
+        }
+    });
+}
+
+/// UI 线程消费检查更新结果：自动检查只在「首次发现新版」时气泡，手动检查总有反馈
+pub(crate) fn apply_update_result(app: &mut App, now: i64) {
+    let got = UPDATE_OUT.lock().ok().and_then(|mut g| g.take());
+    let Some((r, manual)) = got else { return };
+    app.update_busy = false;
+    match r {
+        UpdateCheck::Newer(v) => {
+            let first = app.update_notified != v;
+            app.update_notified = v.clone();
+            if manual || first {
+                set_bubble(app, &format!("发现新版本 v{v}！点「GitHub 地址」去下载～"), now);
+            }
+        }
+        UpdateCheck::Latest(_) => {
+            if manual {
+                set_bubble(app, &format!("已是最新版 v{} ✓", crate::update::CURRENT), now);
+            }
+        }
+        UpdateCheck::Failed(e) => {
+            if manual {
+                set_bubble(app, &format!("检查更新失败：{e}"), now);
+            }
+        }
     }
 }

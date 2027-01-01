@@ -29,6 +29,7 @@ mod log;
 mod platform;
 mod render;
 mod state;
+mod update;
 mod weather;
 
 fn main() {

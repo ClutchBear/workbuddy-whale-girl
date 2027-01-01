@@ -76,11 +76,21 @@ pub(crate) const CLASS: PCWSTR = w!("WorkBuddyPetNative");
 pub(crate) const WM_STATUS_UPDATE: u32 = 0x8000 + 1; // WM_APP + 1
 const WM_TEST_DONE: u32 = 0x8000 + 4; // 测试连接后台线程完成（0x8002 已被 WM_TRAY 占用）
 const WM_WEATHER_DONE: u32 = 0x8000 + 3; // 定时天气刷新后台线程完成
+const WM_UPDATE_DONE: u32 = 0x8000 + 5; // 检查更新后台线程完成
 
 /// 「测试连接」后台线程的结果槽（UI 线程收 WM_TEST_DONE 后取走）
 static TEST_OUT: std::sync::Mutex<Option<Result<String, String>>> = std::sync::Mutex::new(None);
 /// 定时天气刷新后台线程的结果槽
 pub(crate) static WX_OUT: std::sync::Mutex<Option<crate::weather::Weather>> = std::sync::Mutex::new(None);
+
+/// 检查更新的结果（自动/手动共用；bool = 是否手动触发）
+#[derive(Clone)]
+pub(crate) enum UpdateCheck {
+    Newer(String),
+    Latest(String),
+    Failed(String),
+}
+pub(crate) static UPDATE_OUT: std::sync::Mutex<Option<(UpdateCheck, bool)>> = std::sync::Mutex::new(None);
 
 pub(crate) const POLL_MS: u64 = 1500;
 /// 心跳超过这个时长没更新就判为悬挂（崩溃残留的 working 记录）
@@ -208,6 +218,12 @@ pub(crate) struct App {
     evt_perm_body: String,
     /// 最近一次托盘通知对应的完整会话 ID；点通知时据此切回对应任务标签
     notify_click_sid: String,
+
+    /// 下次自动检查更新的时刻（启动后延迟 + 每 24h）
+    next_update_at: i64,
+    update_busy: bool,
+    /// 已提示过的新版本号（同一版本不重复气泡）
+    update_notified: String,
 }
 
 pub(crate) static APP: OnceLock<Mutex<App>> = OnceLock::new();

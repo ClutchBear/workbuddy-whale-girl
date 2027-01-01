@@ -176,6 +176,9 @@ pub(crate) fn run() {
             evt_perm_sess: String::new(),
             evt_perm_body: String::new(),
             notify_click_sid: String::new(),
+            next_update_at: now + 8_000,
+            update_busy: false,
+            update_notified: String::new(),
         };
 
         let (x, y) = match (app.st.float_x, app.st.float_y) {

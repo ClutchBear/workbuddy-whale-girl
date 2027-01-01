@@ -43,12 +43,19 @@ pub struct Settings {
     /// 开机自启（登录 Windows 后自动启动；以注册表 Run 键实际状态为准）
     #[serde(default)]
     pub autostart: bool,
+    /// 自动检查更新（GitHub Releases，发现新版时提示；默认开）
+    #[serde(default = "default_true")]
+    pub auto_update: bool,
     /// 他怎么称呼我（用于台词替换「主人」）
     pub title: String,
     /// 她的自称（留空 = 鲸鱼娘）
     pub self_name: String,
     /// 天气城市，留空 = 零联网
     pub weather_city: String,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 impl Default for Settings {
@@ -63,6 +70,7 @@ impl Default for Settings {
             proactive: true,
             a11y: false,
             autostart: false,
+            auto_update: true,
             title: "主人".to_string(),
             self_name: String::new(),
             weather_city: String::new(),

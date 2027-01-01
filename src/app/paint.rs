@@ -244,7 +244,7 @@ pub(crate) fn present(app: &mut App) {
 pub(crate) fn max_scroll(page: Page, s: f32) -> i32 {
     let m = |x: i32| -> i32 { (x as f32 * s) as i32 };
     match page {
-        // 设置页内容底 ≈ 562（15 行×30 + 3 组名×20 + 3 缝×6 + 头部 34）
+        // 设置页内容底 ≈ 558（14 行×30 + 4 组名×20 + 4 缝×6 + 头部 34）
         Page::Settings => m(562) - m(WIN_H) + m(8),
         // 成就墙 39 项 / 3 列 = 13 行 × 54 ≈ 736
         Page::Achievements => m(730) - m(WIN_H) + m(8),

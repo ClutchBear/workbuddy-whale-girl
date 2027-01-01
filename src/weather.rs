@@ -62,13 +62,13 @@ pub const REFRESH_MS: i64 = 10 * 60_000;
 
 /* ============================ WinHTTP 薄封装 ============================ */
 
-fn to_wide(s: &str) -> Vec<u16> {
+pub(crate) fn to_wide(s: &str) -> Vec<u16> {
     use std::os::windows::ffi::OsStrExt;
     std::ffi::OsString::from(s).encode_wide().chain(std::iter::once(0)).collect()
 }
 
 /// 同步 HTTPS GET。失败返回 None（静默）。
-fn https_get(host: &str, path: &str) -> Option<String> {
+pub(crate) fn https_get(host: &str, path: &str) -> Option<String> {
     unsafe {
         let agent = to_wide("dsh-whale-musume-native/1.0");
         let whost = to_wide(host);

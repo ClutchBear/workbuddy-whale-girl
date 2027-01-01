@@ -224,6 +224,12 @@ pub(crate) fn tick(app: &mut App, now: i64) {
         }
     }
 
+    // 自动检查更新：开关开时每 24h 查一次 GitHub Releases（启动 8s 后首次）
+    if app.st.settings.auto_update && now > app.next_update_at && !app.update_busy {
+        app.next_update_at = now + crate::update::CHECK_MS;
+        spawn_update_check(app, now, false);
+    }
+
     // 结果槽轮询兜底：PostMessage 万一延迟/丢失，下一帧（33ms）也会把结果画出来
     if let Ok(mut slot) = TEST_OUT.lock() {
         if let Some(r) = slot.take() {
@@ -239,6 +245,7 @@ pub(crate) fn tick(app: &mut App, now: i64) {
             app.weather_busy = false;
         }
     }
+    apply_update_result(app, now);
 
     if now > app.next_chat_at {
         app.next_chat_at = now

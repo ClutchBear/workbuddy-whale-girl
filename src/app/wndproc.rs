@@ -365,6 +365,11 @@ pub(crate) unsafe fn wnd_proc_locked(mut app: std::sync::MutexGuard<App>, hwnd: 
             redraw(a);
             return LRESULT(0);
         }
+        WM_UPDATE_DONE => {
+            apply_update_result(a, now);
+            redraw(a);
+            return LRESULT(0);
+        }
         WM_DISPLAYCHANGE => {
             let mut r = RECT::default();
             let _ = GetWindowRect(hwnd, &mut r);

@@ -65,3 +65,23 @@ pub(crate) fn work_area(hwnd: HWND) -> (i32, i32, i32, i32) {
         (0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN))
     }
 }
+
+/// 用系统默认浏览器打开 URL；ShellExecuteW 返回值 > 32 视为成功
+pub(crate) fn open_url(url: &str) -> bool {
+    use std::os::windows::ffi::OsStrExt;
+    let w: Vec<u16> = std::ffi::OsString::from(url)
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    let r = unsafe {
+        ShellExecuteW(
+            None,
+            w!("open"),
+            PCWSTR(w.as_ptr()),
+            PCWSTR::null(),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    r.0 as isize > 32
+}
