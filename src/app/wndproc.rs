@@ -2,6 +2,16 @@
 
 use super::*;
 
+/// WinRust 系统通知点击的识别窗口：最近一次系统通知后这段时间内桌宠窗口被外部置前，
+/// 视为点击了通知（WinRust 卡片 6 秒自动收起，其通知面板里的旧条目也可点，留宽一些）
+const WINRUST_TOAST_ACTIVATE_TTL_MS: i64 = 30 * 60_000;
+/// WinRust 置前桌宠窗口后延迟切回 WorkBuddy 的毫秒数：
+/// 先让 WinRust 的 run_activation 判定激活成功并收起卡片，避免两边抢焦点
+const WINRUST_SWITCH_DELAY_MS: i64 = 280;
+/// 编辑态点击宠物会触发自身激活（WM_MOUSEACTIVATE 放行 MA_ACTIVATE），
+/// 这段时间内的 WM_ACTIVATE 不算「点了 WinRust 通知」
+const SELF_ACTIVATE_GRACE_MS: i64 = 800;
+
 /* ============================ 窗口过程 ============================ */
 
 pub(crate) unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
@@ -51,11 +61,33 @@ pub(crate) unsafe fn wnd_proc_locked(mut app: std::sync::MutexGuard<App>, hwnd: 
         logf(&format!("msg 0x{msg:04X} wp=0x{:X} lp=0x{:X}", wparam.0, lparam.0 as usize));
     }
     match msg {
+        // WinRust 点击系统通知卡片：它按 AUMID 匹配到本进程窗口并 force_restore 置前（不会发 0x0405）。
+        // 用户点宠物走 WM_MOUSEACTIVATE=MA_NOACTIVATE 不激活，所以这里收到「激活」基本只此一路。
+        WM_ACTIVATE => {
+            let active = (wparam.0 & 0xFFFF) != 0;
+            if active
+                && a.notify_switch_at == 0
+                && a.winrust_toast_at > 0
+                && now - a.winrust_toast_at <= WINRUST_TOAST_ACTIVATE_TTL_MS
+                && now - a.self_activate_at > SELF_ACTIVATE_GRACE_MS
+            {
+                a.notify_switch_at = now + WINRUST_SWITCH_DELAY_MS;
+                let sid: String = a.notify_click_sid.chars().take(12).collect();
+                logf(&format!(
+                    "notify-click: WinRust 置前桌宠窗口 -> {}ms 后切回 WorkBuddy sid={}",
+                    WINRUST_SWITCH_DELAY_MS, sid
+                ));
+            }
+            return LRESULT(0);
+        }
         // 按下鼠标时系统会走激活舞步，本机实测该流程对 TOPMOST 工具窗死锁
         // （AppHangB1，卡在 WM_ACTIVATE 后无下文，右键消息永远收不到）。
         // 返回 MA_NOACTIVATE 跳过激活：不抢焦点 + 不死锁。编辑态单独放行。
         WM_MOUSEACTIVATE => {
             let want = a.editing != Editing::None;
+            if want {
+                a.self_activate_at = now;
+            }
             return LRESULT(if want { 2 } else { 3 }); // 2=MA_ACTIVATE 3=MA_NOACTIVATE
         }
         WM_NCHITTEST => {
@@ -290,6 +322,17 @@ pub(crate) unsafe fn wnd_proc_locked(mut app: std::sync::MutexGuard<App>, hwnd: 
             }
         }
         WM_TIMER => {
+            if a.notify_switch_at > 0 && now >= a.notify_switch_at {
+                a.notify_switch_at = 0;
+                a.winrust_toast_at = 0;
+                let sid = a.notify_click_sid.clone();
+                let sid_short: String = sid.chars().take(12).collect();
+                logf(&format!("notify-click: 切回 WorkBuddy sid={}", sid_short));
+                drop(a);
+                drop(app); // 跨进程置前会同步等目标线程，先放锁避免死锁
+                activate_workbuddy(&sid);
+                return LRESULT(0);
+            }
             a.timer_count += 1;
             if trace() && a.timer_count % 60 == 0 {
                 let mood = a.mood.as_ref().map(|(p, u, _)| format!("{}@{}ms", p, u - now)).unwrap_or_else(|| "-".into());

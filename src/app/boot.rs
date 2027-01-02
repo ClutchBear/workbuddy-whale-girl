@@ -176,6 +176,9 @@ pub(crate) fn run() {
             evt_perm_sess: String::new(),
             evt_perm_body: String::new(),
             notify_click_sid: String::new(),
+            winrust_toast_at: 0,
+            notify_switch_at: 0,
+            self_activate_at: 0,
             next_update_at: now + 8_000,
             update_busy: false,
             update_notified: String::new(),
@@ -189,6 +192,7 @@ pub(crate) fn run() {
 
         let _ = APP.set(Mutex::new(app));
         add_tray(hwnd);
+        register_aumid(); // WinRT 系统通知的 AUMID（WinRust 环境下发通知用）
 
         // 采样线程
         let hwnd_val = hwnd.0 as isize;

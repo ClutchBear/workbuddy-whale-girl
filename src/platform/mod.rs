@@ -9,11 +9,13 @@
 pub(crate) mod autostart;
 mod focus;
 mod menu;
+mod toast;
 mod tray;
 
 pub(crate) use autostart::*;
 pub(crate) use focus::*;
 pub(crate) use menu::*;
+pub(crate) use toast::*;
 pub(crate) use tray::*;
 
 use windows::core::{w, PCWSTR};

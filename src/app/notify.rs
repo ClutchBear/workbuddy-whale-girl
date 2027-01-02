@@ -33,6 +33,35 @@ fn toast_on() -> bool {
     std::env::var("WORKBUDDY_PET_TOAST").map(|v| v != "0").unwrap_or(true)
 }
 
+/// 弹通知的统一入口。WinRust 在跑时，它拦截 `Shell_NotifyIcon` 气泡画成自己的卡片，
+/// 但点击卡片不回传 `NIN_BALLOONUSERCLICK` ⇒ 改发 WinRT 系统通知（WinRust 当 App 卡片展示，
+/// 点击后按 AUMID 匹配置前桌宠窗口，由 `wndproc` 的 `WM_ACTIVATE` 触发切回 WorkBuddy；
+/// 见 `platform/toast.rs`）。原生任务栏仍走托盘气泡。
+fn send_notify_toast(
+    app: &mut App,
+    pose: &str,
+    tray_tip: &str,
+    title: &str,
+    body: &str,
+    flags: u32,
+    now: i64,
+) {
+    if winrust_active() {
+        update_tray(app.hwnd, pose, tray_tip);
+        if show_toast(title, body) {
+            app.winrust_toast_at = now;
+            app.notify_switch_at = 0;
+            logf(&format!(
+                "notify: WinRust 环境改发系统通知 title={} body={}",
+                title, body
+            ));
+            return;
+        }
+        logf("notify: 系统通知发送失败，回退托盘气泡");
+    }
+    toast_tray(app.hwnd, pose, tray_tip, title, body, flags);
+}
+
 /// 每 250ms 扫一次事件目录；有新文件就处理并归档。
 pub(crate) fn poll_events(app: &mut App, now: i64) {
     if now - app.evt_last_scan < 250 {
@@ -270,7 +299,7 @@ fn handle_event(app: &mut App, txt: &str, now: i64) {
     logf(&format!("events: toast title={} body={}", toast_title, toast_body));
     remember_click_target(app, &session);
     if toast_on() {
-        toast_tray(app.hwnd, pose, tray_title, &toast_title, &toast_body, flags);
+        send_notify_toast(app, pose, tray_title, &toast_title, &toast_body, flags, now);
     }
     // Hook 路的待审批（awaiting_approval）也走常驻：气泡 + 托盘通知等到会话恢复/结束才收
     if kind == "awaiting_approval" {
@@ -539,13 +568,14 @@ pub(crate) fn keep_perm_wait(app: &mut App, now: i64) {
             } else {
                 app.evt_perm_body.clone()
             };
-            toast_tray(
-                app.hwnd,
+            send_notify_toast(
+                app,
                 "waiting",
                 tray_title,
                 &toast_title,
                 &body,
                 NIIF_WARNING.0 | NIIF_NOSOUND.0,
+                now,
             );
         }
     }
@@ -594,7 +624,7 @@ fn on_perm_wait(app: &mut App, session: &str, now: i64) {
     set_mood(app, "waiting", now + 3_000, true);
     remember_click_target(app, session);
     if toast_on() {
-        toast_tray(app.hwnd, "waiting", tray_title, &toast_title, &toast_body, NIIF_WARNING.0);
+        send_notify_toast(app, "waiting", tray_title, &toast_title, &toast_body, NIIF_WARNING.0, now);
     }
     app.st.touch();
 }
@@ -638,7 +668,7 @@ pub(crate) fn check_stalled(app: &mut App, now: i64) {
     set_mood(app, "waiting", now + 3_000, true);
     app.notify_click_sid.clear(); // 看门狗提示不带具体会话：点击只置前窗口
     if toast_on() {
-        toast_tray(app.hwnd, "waiting", title, title, line, NIIF_WARNING.0);
+        send_notify_toast(app, "waiting", title, title, line, NIIF_WARNING.0, now);
     }
     app.st.touch();
 }

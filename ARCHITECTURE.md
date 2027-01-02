@@ -79,6 +79,7 @@
 | `platform/menu.rs` | 55 | 右键菜单 `show_menu` 与菜单项 id（`M_*`） | `TrackPopupMenu` 前 `SetForegroundWindow`、后 `PostMessage(WM_NULL)`；返回选中 id（0=取消） |
 | `platform/autostart.rs` | 102 | 开机自启：读写 `HKCU\...\Run` 的 `WorkBuddyPet` 值（`is_enabled` / `set_enabled`） | 只写 HKCU（免管理员）；值带引号存当前 exe 路径；开关状态以注册表实际为准（`AppState::load` 同步） |
 | `platform/tray.rs` | 143 | 托盘图标：`add_tray` / `update_tray` / `toast_tray`（`NIF_INFO`）/ 从 `assets/emoji/*.png` 生成 HICON | 只吃姿势名等纯参数；`WM_TRAY = 0x8002`；`TRAY_BALLOON_CLICK = 0x0405`（点通知气泡时 `WM_TRAY` 的 lParam） |
+| `platform/toast.rs` | 164 | WinRT 系统通知：`register_aumid()` 写 `HKCU\Software\Classes\AppUserModelId\wb-pet`（DisplayName/IconUri）、`winrust_active()`（枚举可见 `topbar*` 窗口；`WORKBUDDY_PET_WINRUST=1/0` 强制）、`show_toast()`（`XmlDocument` + `ToastNotification` `ToastText02`） | AUMID 固定 `wb-pet`＝exe 名 stem（WinRust 的 UniqueStem 档按它唯一匹配桌宠窗口并置前）；仅在 WinRust 环境启用，发送失败回退托盘气泡 |
 | `platform/focus.rs` | 404 | 激活 WorkBuddy 主窗口 `activate_workbuddy(session_id)`：枚举顶层窗找 `WorkBuddy-app.exe` 的 `Chrome_WidgetWin_1`（标题优先 `WorkBuddy`），最小化/隐藏则恢复，再 `AttachThreadInput`+`SetForegroundWindow` 置前；`session_id` 非空时再切到对应任务标签：最小 WebSocket 客户端连 `127.0.0.1:9222`（WorkBuddy 主进程的 `--remote-debugging-port`），`Runtime.evaluate` 派发 `workbuddy:internal-deeplink` 自定义事件（`workbuddy://chat/<会话ID>`）；另提供 `workbuddy_start_ms()`（同一枚举拿主窗口 pid → `GetProcessTimes` 取本次主进程启动时刻，判活用） | 点击托盘通知时调用；被前台锁挡住时 Alt 轻敲 + `SwitchToThisWindow` 兜底；找不到窗口只记日志 `notify-click: 未找到 WorkBuddy 主窗口`；CDP 失败只记 `notify-click: 切换任务标签失败（…），仅置前窗口`，不影响窗口置前；`WORKBUDDY_PET_WB_START_MS` 可覆盖启动时刻（隔离自测用） |
 
 ### 2.3 应用层 `src/app/`（App 定义在 `mod.rs`，子模块 `use super::*`）
@@ -98,7 +99,7 @@
 | `app/tick.rs` | 367 | 主循环 `tick`：气泡/粒子/情绪到期、状态机推进、工作开始/完成、待机大动作、主动关怀、天气定时、自动检查更新定时（`auto_update` 开时每 24h）、自动存档 | 33ms 一帧；只做轻量活，重活（网络/解码）甩后台线程；每日任务在采样层已过滤，状态机只见普通会话；`waiting`/`work-pat`/`work-ram` 心情可在 `tool` 状态盖过工作姿势；临时心情生效时不触发待机随机大动作；待确认期间（`evt_perm_since>0`）跳过状态机/完成/闲聊气泡 |
 | `app/paint.rs` | 255 | `redraw`：按 `Page` 分派绘制、`present`（`UpdateLayeredWindow`）、`is_light`、`max_scroll` | 列表页固定浅色主题，宠物页跟随系统深浅色；重绘时重建 `hits` |
 | `app/physics.rs` | 108 | 拖拽速度采样 `velocity`、惯性步进 `step_inertia`、松手回弹 `apply_release`、缓动函数 | 拖拽位移只记非零 delta（松手瞬间系统会补同位置 move） |
-| `app/wndproc.rs` | 389 | 窗口过程：重入守卫 `wnd_proc`、消息分发 `wnd_proc_dispatch` / `wnd_proc_locked`、`show_menu_and_dispatch` | 任何 `on_command` / 模态菜单相关改动必读 §3.2 与铁律 8、9；`WM_TRAY`：左键显隐、右键菜单、`TRAY_BALLOON_CLICK` → 先取 `notify_click_sid` 再放 APP 锁，调 `activate_workbuddy(&sid)`；`WM_UPDATE_DONE` 消费更新检查结果 |
+| `app/wndproc.rs` | 432 | 窗口过程：重入守卫 `wnd_proc`、消息分发 `wnd_proc_dispatch` / `wnd_proc_locked`、`show_menu_and_dispatch` | 任何 `on_command` / 模态菜单相关改动必读 §3.2 与铁律 8、9；`WM_TRAY`：左键显隐、右键菜单、`TRAY_BALLOON_CLICK` → 先取 `notify_click_sid` 再放 APP 锁，调 `activate_workbuddy(&sid)`；`WM_ACTIVATE`：WinRust 点击系统通知卡片后置前桌宠窗口的识别（`winrust_toast_at` 30 分钟内 + 排除 `self_activate_at` 编辑态自身激活）→ 置 `notify_switch_at=now+280ms`，`WM_TIMER` 到点放锁调 `activate_workbuddy(&sid)`；`WM_UPDATE_DONE` 消费更新检查结果 |
 
 ### 2.4 领域与数据层
 
@@ -208,7 +209,7 @@ redraw() → Canvas::clear → 按 Page 分派绘制（draw_pet / draw_settings 
 | **点击分区（头/肚/尾）与连击** | `app/interact.rs` `on_click_mascot` + `core.rs` `hit_zone` | 三连 2s 滑动窗、2600ms 冷却、2200ms 庆祝期 |
 | **投喂 / 戳 / 夸夸 的台词与表情** | `app/interact.rs` `feed` / `poke` / `praise` | 对应菜单 id `M_FEED/M_POKE/M_PRAISE` |
 | **右键菜单项 / 顺序 / 文案** | `platform/menu.rs`（`M_*` 与 `AppendMenuW`）+ `app/interact.rs` `on_command` | 两边必须同步改；菜单 id 4/5/6 已弃用不复用 |
-| **托盘图标 / 提示文案 / 托盘通知** | `platform/tray.rs`（`update_tray` / `tray_label` / `toast_tray`） | `NIF_INFO` 通知；受系统 ToastEnabled 总开关约束；点击通知气泡（`TRAY_BALLOON_CLICK`）→ `platform/focus.rs` `activate_workbuddy(&notify_click_sid)`：切回 WorkBuddy 主窗口并切到该通知对应的任务标签（`notify.rs` 弹通知时把会话完整 ID 存进 `notify_click_sid`，事件里只有 16 位前缀按 DB 反查；标签跳转走 CDP 派发 `workbuddy://chat/<ID>` 深链事件） |
+| **托盘图标 / 提示文案 / 托盘通知** | `platform/tray.rs`（`update_tray` / `tray_label` / `toast_tray`）+ `platform/toast.rs` + `app/notify.rs` `send_notify_toast` | 原生任务栏：`NIF_INFO` 托盘气泡，点击气泡（`TRAY_BALLOON_CLICK`）→ `platform/focus.rs` `activate_workbuddy(&notify_click_sid)`。WinRust 环境（`winrust_active`）：改发 WinRT 系统通知（AUMID `wb-pet`）；WinRust 点击卡片不回调 `0x0405`，而是置前桌宠窗口 → `wndproc` `WM_ACTIVATE` 延迟 280ms 调同一个 `activate_workbuddy`。`notify.rs` 弹通知时把会话完整 ID 存进 `notify_click_sid`（事件里只有 16 位前缀按 DB 反查）；标签跳转走 CDP 派发 `workbuddy://chat/<ID>` 深链事件 |
 | **设置页开关项 / 分组 / 布局** | `render.rs` `draw_settings`（`groups` 数组：陪伴表现 / 系统 / 天气）+ `app/pointer.rs` 的 `match` | 两处都要改，缺一处开关点了没反应；`is_switch` 列表同步；新增分组后 `app/paint.rs` `max_scroll` 的内容底要重算 |
 | **开机自启** | `platform/autostart.rs`（`is_enabled` / `set_enabled`）+ `state.rs` `Settings.autostart` + `pointer.rs` 的 `autostart` 分支 | 写 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 值 `WorkBuddyPet`；`AppState::load` 时用注册表实际状态覆盖存档值 |
 | **设置项默认值 / 新增字段** | `state.rs` `Settings`（`Default` 实现） | **新字段必须加 `#[serde(default)]`**（`Settings` 没有容器级默认，缺字段会让整个存档反序列化失败退回默认）；改完在设置页加行时同步 `render.rs` |

@@ -218,6 +218,12 @@ pub(crate) struct App {
     evt_perm_body: String,
     /// 最近一次托盘通知对应的完整会话 ID；点通知时据此切回对应任务标签
     notify_click_sid: String,
+    /// 最近一次在 WinRust 环境下发出系统通知的时刻（其卡片被点击时 WinRust 会置前桌宠窗口，据此识别）
+    winrust_toast_at: i64,
+    /// WinRust 置前桌宠窗口后延迟切回 WorkBuddy 的时刻（0 = 无待处理）
+    notify_switch_at: i64,
+    /// 编辑态点击宠物放行自身激活的时刻（用于排除「点了通知」的误判）
+    self_activate_at: i64,
 
     /// 下次自动检查更新的时刻（启动后延迟 + 每 24h）
     next_update_at: i64,

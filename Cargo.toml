@@ -19,6 +19,9 @@ windows = { version = "0.61", features = [
     "Win32_System_SystemInformation",
     "Win32_System_Time",
     "Win32_Networking_WinHttp",
+    "Win32_System_WinRT",
+    "UI_Notifications",
+    "Data_Xml_Dom",
 ] }
 image = { version = "0.25", default-features = false, features = ["webp", "png"] }
 rusqlite = { version = "0.40", features = ["bundled"] }
