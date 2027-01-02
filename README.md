@@ -47,7 +47,7 @@ WorkBuddy 桌宠「小鲸鱼娘」的 **非官方 Rust 原生移植版**，逐�
 |---|---|
 | 透明置顶 | 分层窗口逐像素 alpha，立绘无白底；**透明区域点击穿透**，不挡底下窗口 |
 | 多显示器 | 停在鼠标所在显示器工作区右下角，拖过去会自动重新贴边 |
-| 状态感知 | 直读 `%USERPROFILE%\.workbuddy\workbuddy.db`（只读）+ Hook 心跳判活：`working > 0` 且该会话 DB 心跳 10 分钟内或 2 分钟内有 Hook 心跳 ⇒ 工作态；两路都超时判悬挂切睡觉态（多任务时其中一个完成不会误睡） |
+| 状态感知 | 直读 `%USERPROFILE%\.workbuddy\workbuddy.db`（只读）+ Hook 心跳判活：`working > 0` 且该会话满足任一——DB 心跳 10 分钟内、2 分钟内有 Hook 心跳、或该行属于本次 WorkBuddy 运行（`updated_at` 不早于主进程启动时刻）⇒ 工作态；长命令（如跑十几分钟的 bash）期间既无心跳也不刷新 `updated_at`，仍保持工作态不会误切睡觉；三路都没有的崩溃残留行判悬挂切睡觉态（多任务时其中一个完成不会误睡） |
 | 工作光晕 | 工作中角色身后一圈淡蓝色呼吸辉光（对齐原版） |
 | 呼吸/摇摆 | 待机呼吸 3.4s + 左右摇摆 6s，微动作（hop/squint）每 18–28s 随机触发 |
 | 待机大动作 | 35–60s 随机触发 teasing / 天气姿势等，停留 4.2–5.8s 回落 |
@@ -245,6 +245,7 @@ cd dist
 - **托盘通知样式**（参照 WorkBuddy 通知）：标题为「鲸鱼娘 · <气泡文案>」（完成即「鲸鱼娘 · 任务完成啦 ✅」），正文下一行是任务对话的名字——按事件里的 `session_id` 前缀查 `workbuddy.db` 的 `sessions` 标题（优先 `custom_title`）；查不到标题时退回 `cwd` 末级目录名，测试通知显示「测试通知」。
 - **点击通知切回 WorkBuddy 窗口**：点击托盘通知气泡（`WM_TRAY` 的 lParam=`TRAY_BALLOON_CLICK`=0x0405）调用 `platform/focus.rs` `activate_workbuddy`：枚举顶层窗口，按「exe 名含 workbuddy 且非桌宠自己 + 类 `Chrome_WidgetWin_1` + 非空标题（优先 `WorkBuddy`）」找主窗口，`IsIconic` 则 `ShowWindow(SW_RESTORE)`，再 `AttachThreadInput` + `SetForegroundWindow` 置前；仍被 Windows 前台锁挡住时用 Alt 轻敲解除锁定 + `SwitchToThisWindow` 兜底。处理前先释放 APP 锁（跨进程置前会同步等目标线程）。**切到对应任务标签**：通知弹出时 `notify.rs` 记下该会话完整 ID（事件里只有 16 位前缀，按 DB 反查）到 `notify_click_sid`；点击时 `focus.rs` 用最小 WebSocket 客户端连 WorkBuddy 的远程调试端口 `127.0.0.1:9222`（仅回环），发 `Runtime.evaluate` 派发官方深链事件 `workbuddy:internal-deeplink`（`workbuddy://chat/<会话ID>`），与 WorkBuddy 自己任务通知的跳转路径一致；连不上/失败只记日志并保留「仅置前窗口」兜底。
 - **每日任务完全不参与状态机**：会话属于后台自动化（`is_background_automation=1`）或 `cwd` 末级目录为 `每日任务` 时，DB 采样（`sample.rs`）直接跳过该行——不计数、不进 `working_sessions`、不参与标题选取，宠物不会因此切工作状态、不播任何动作、不弹气泡；Hook 路径（`notify.rs`）同样跳过通知（日志记「每日任务会话，跳过通知」）且不占节流额度。其他会话正常工作 / 完成不受影响。
+- **长任务保持工作态**：`sessions.updated_at` 是「本轮开跑时刻」，长命令跑十几分钟也不刷新；执行期间没有新的工具调用，Hook 心跳也会断档。判活因此增加第三路：`updated_at` 不早于本次 WorkBuddy 主进程启动时刻（`platform/focus.rs` `workbuddy_start_ms()`，同一枚举拿主窗口 pid → `GetProcessTimes`）——即认定是本次运行中正在跑的任务，不切 afk。崩溃残留的幽灵行来自上一次进程，其 `updated_at` 必然早于本次启动，仍被排除。
 - **测试通知不受节流**：右键「测试通知」与 `wb-pet-bridge --test-notify` 写的事件带 `"test": true`，连点每次都弹，也不占节流额度。
 - **静默挂起看门狗**：断网或模型无响应时 WorkBuddy 不会发出任何 Hook 事件（`StopFailure` 仅在宿主明确报错时触发）。`PreToolUse` 心跳在每次工具调用时刷新计时；桌宠在 DB 仍为 `working` 且距上次心跳超过 5 分钟（`WORKBUDDY_PET_STALL_MS` 可调）时，弹一次「好像卡住了，要不要看一眼？⏳」+ `waiting` 立绘 + 托盘提示（`NIIF_WARNING`），**每轮最多一次**（收到 `Stop`/`StopFailure` 或本轮结束复位）。只提示「可能卡住」，不断定为失败——模型长思考或长工具调用也会静默。
 - **待审批兜底（尾随 WorkBuddy 日志）**：WorkBuddy 桌面版的「允许执行 Bash?」（AI 安全防护确认卡片）只让会话状态机进入 `waiting_for_permission`，**不会触发任何 Hook**（2026-12-24 实测）。桌宠每 300ms 尾随 `%USERPROFILE%\.workbuddy\logs` 最新两个日期目录里的 `*.log`：看到 `SessionRunStateMachine ... event=WAITING_FOR_PERMISSION` 就弹「需要你确认一下 ⚠️」气泡 + `waiting` 立绘 + 托盘通知（正文=会话标题，每日任务跳过），**待审批通知常驻不自动消失**：气泡到期自动续期、被别的台词顶掉后过期即补回，`waiting` 立绘保持；托盘通知每 7 秒静音补弹一次（系统托盘气球自己几秒就消失）。看到 `from=waiting_for_permission`、同会话恢复工具活动、或该会话完成/失败/中断时自动清除（15 分钟兜底超时）。等待期间 `tick` 不再弹「工作完成」等台词、主动关怀/闲聊气泡，避免把待确认气泡盖掉（日志记「等待确认中，跳过工作完成气泡」）。只匹配固定英文状态枚举，不读对话正文；`WORKBUDDY_PET_LOGROOT` 可覆盖日志根（隔离自测用）。

@@ -39,8 +39,9 @@ unsafe fn exe_name(pid: u32) -> Option<String> {
 
 /// 枚举回调：找标题为 `WorkBuddy` 的主窗口；没有精确命中时退而取第一个
 /// 「进程名含 workbuddy、类名 Chrome_WidgetWin_1、标题非空」的窗口。
+/// 结果 `(hwnd, pid, exact)`；pid 供取主进程启动时刻用。
 unsafe extern "system" fn enum_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
-    let st = &mut *(lparam.0 as *mut (HWND, bool));
+    let st = &mut *(lparam.0 as *mut (HWND, u32, bool));
     let mut cbuf = [0u16; 64];
     let cn = GetClassNameW(hwnd, &mut cbuf);
     if cn <= 0 {
@@ -67,20 +68,53 @@ unsafe extern "system" fn enum_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
     let exact = String::from_utf16_lossy(&tbuf[..tn as usize]).eq_ignore_ascii_case("workbuddy");
     if exact {
         st.0 = hwnd;
-        st.1 = true;
+        st.1 = pid;
+        st.2 = true;
         return BOOL(0); // 精确命中，提前结束枚举
     }
     if st.0.0.is_null() {
         st.0 = hwnd;
+        st.1 = pid;
     }
     BOOL(1)
+}
+
+/// 本次 WorkBuddy 运行的主进程启动时刻（Unix ms）；WorkBuddy 没开或取不到返回 None。
+///
+/// 判活用途：`sessions.updated_at` 是「本轮开跑时刻」，长命令跑十几分钟也不会再刷新；
+/// 只要它不早于本次进程启动时刻，就说明这行属于当前这次运行（任务确实在跑），
+/// 不是崩溃残留的幽灵行——幽灵行来自上一次进程，updated_at 必然早于本次启动时刻。
+/// `WORKBUDDY_PET_WB_START_MS` 可覆盖（隔离自测用）。
+pub(crate) fn workbuddy_start_ms() -> Option<i64> {
+    if let Ok(v) = std::env::var("WORKBUDDY_PET_WB_START_MS") {
+        return v.parse::<i64>().ok().filter(|x| *x > 0);
+    }
+    unsafe {
+        let mut st: (HWND, u32, bool) = (HWND::default(), 0, false);
+        let _ = EnumWindows(Some(enum_proc), LPARAM(&mut st as *mut _ as isize));
+        if st.1 == 0 {
+            return None;
+        }
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, st.1).ok()?;
+        let mut c = FILETIME::default();
+        let mut e = FILETIME::default();
+        let mut k = FILETIME::default();
+        let mut u = FILETIME::default();
+        let r = GetProcessTimes(h, &mut c, &mut e, &mut k, &mut u);
+        let _ = CloseHandle(h);
+        r.ok()?;
+        let ft = ((c.dwHighDateTime as u64) << 32) | c.dwLowDateTime as u64;
+        // FILETIME 100ns 计数 → Unix ms（与 platform::now_ms 同一换算）
+        let ms = (ft / 10_000) as i64 - 11_644_473_600_000;
+        (ms > 0).then_some(ms)
+    }
 }
 
 /// 把 WorkBuddy 主窗口恢复并置前；`session_id` 非空时再切到该会话标签。
 /// 返回是否确实把窗口切到了前台（用于日志/自测）。
 pub(crate) fn activate_workbuddy(session_id: &str) -> bool {
     let ok = unsafe {
-        let mut st: (HWND, bool) = (HWND::default(), false);
+        let mut st: (HWND, u32, bool) = (HWND::default(), 0, false);
         let _ = EnumWindows(Some(enum_proc), LPARAM(&mut st as *mut _ as isize));
         let hwnd = st.0;
         if hwnd.0.is_null() {

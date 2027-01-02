@@ -25,15 +25,19 @@ pub(crate) struct Status {
     pub(crate) sampled_at: i64,
     pub(crate) latest: i64,
     pub(crate) stale: bool,
+    /// 本次 WorkBuddy 主进程启动时刻（Unix ms；未运行/取不到为 0）
+    pub(crate) wb_start_ms: i64,
 }
 
 /// 判活：一条 working 会话算不算「还在干活」。
-/// 长任务跑超过 10 分钟时 WorkBuddy 常常不刷新 sessions.updated_at（实测本会话
-/// 04:30:55 开场后工具调用不断、updated_at 一直冻在 04:30:55），只靠它会把真在跑
-/// 的任务误判成悬挂 ⇒ 一个任务完成、另一个长任务还在跑时，宠物直接切 afk 睡觉。
-/// 所以再加一路：该会话 2 分钟内有过 Hook 心跳（PreToolUse / activity 事件）。
-/// 崩溃残留的幽灵行两路都没有（updated_at 很旧、也从不发心跳）⇒ 仍被正确排除。
+/// 1) DB 心跳新鲜：`sessions.updated_at` 在 STALE_MS 内刷新过；
+/// 2) Hook 心跳新鲜：该会话 2 分钟内有过 PreToolUse / activity 事件；
+/// 3) 属于当前这一次 WorkBuddy 运行：`updated_at` 是本轮开跑时刻，晚于本次
+///    WorkBuddy 主进程启动时刻。长命令跑超过 10 分钟时 ① 失效、执行期间没有
+///    新的工具调用 ⇒ ② 断档；但这一行确实是本次进程里正在跑的任务，不能当成
+///    崩溃残留的幽灵行（幽灵行来自上一次进程，updated_at 必然早于本次启动）。
 pub(crate) fn refresh_active(app: &mut App, now: i64) {
+    let wb_start = app.status.wb_start_ms;
     let mut active = 0;
     for ws in &app.status.working_sessions {
         let fresh_db = ws.updated_at > 0 && now - ws.updated_at <= STALE_MS;
@@ -42,7 +46,8 @@ pub(crate) fn refresh_active(app: &mut App, now: i64) {
                 .evt_sess_active
                 .iter()
                 .any(|(s, t)| ws.id.starts_with(s.as_str()) && now - *t <= HOOK_ALIVE_MS);
-        if fresh_db || fresh_hook {
+        let alive_run = wb_start > 0 && ws.updated_at > 0 && ws.updated_at >= wb_start - 2_000;
+        if fresh_db || fresh_hook || alive_run {
             active += 1;
         }
     }
@@ -84,7 +89,24 @@ pub(crate) fn resolve_session_id(prefix: &str) -> Option<String> {
 
 pub(crate) fn sample() -> Status {
     let now = now_ms();
-    let mut st = Status { sampled_at: now, db_ok: false, ..Default::default() };
+    let wb_start = crate::platform::workbuddy_start_ms().unwrap_or(0);
+    // 启动时刻变化才记一行（未开 TRACE 时 logf 静默）
+    static WB_START_LOGGED: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(-1);
+    if WB_START_LOGGED.swap(wb_start, std::sync::atomic::Ordering::Relaxed) != wb_start {
+        if wb_start > 0 {
+            crate::log::logf(&format!(
+                "判活: WorkBuddy 主进程启动时刻 ms={wb_start}（晚于它的 working 行直接算活跃）"
+            ));
+        } else {
+            crate::log::logf("判活: 未找到 WorkBuddy 主进程（仅用 DB 新鲜度 / Hook 心跳判活）");
+        }
+    }
+    let mut st = Status {
+        sampled_at: now,
+        db_ok: false,
+        wb_start_ms: wb_start,
+        ..Default::default()
+    };
     // 只读打开；WAL 模式下再退到 immutable，尽量不干扰宿主进程
     let Some(con) = open_db_ro() else {
         return st;

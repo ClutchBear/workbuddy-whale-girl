@@ -79,7 +79,7 @@
 | `platform/menu.rs` | 55 | 右键菜单 `show_menu` 与菜单项 id（`M_*`） | `TrackPopupMenu` 前 `SetForegroundWindow`、后 `PostMessage(WM_NULL)`；返回选中 id（0=取消） |
 | `platform/autostart.rs` | 102 | 开机自启：读写 `HKCU\...\Run` 的 `WorkBuddyPet` 值（`is_enabled` / `set_enabled`） | 只写 HKCU（免管理员）；值带引号存当前 exe 路径；开关状态以注册表实际为准（`AppState::load` 同步） |
 | `platform/tray.rs` | 143 | 托盘图标：`add_tray` / `update_tray` / `toast_tray`（`NIF_INFO`）/ 从 `assets/emoji/*.png` 生成 HICON | 只吃姿势名等纯参数；`WM_TRAY = 0x8002`；`TRAY_BALLOON_CLICK = 0x0405`（点通知气泡时 `WM_TRAY` 的 lParam） |
-| `platform/focus.rs` | 370 | 激活 WorkBuddy 主窗口 `activate_workbuddy(session_id)`：枚举顶层窗找 `WorkBuddy-app.exe` 的 `Chrome_WidgetWin_1`（标题优先 `WorkBuddy`），最小化/隐藏则恢复，再 `AttachThreadInput`+`SetForegroundWindow` 置前；`session_id` 非空时再切到对应任务标签：最小 WebSocket 客户端连 `127.0.0.1:9222`（WorkBuddy 主进程的 `--remote-debugging-port`），`Runtime.evaluate` 派发 `workbuddy:internal-deeplink` 自定义事件（`workbuddy://chat/<会话ID>`） | 点击托盘通知时调用；被前台锁挡住时 Alt 轻敲 + `SwitchToThisWindow` 兜底；找不到窗口只记日志 `notify-click: 未找到 WorkBuddy 主窗口`；CDP 失败只记 `notify-click: 切换任务标签失败（…），仅置前窗口`，不影响窗口置前 |
+| `platform/focus.rs` | 404 | 激活 WorkBuddy 主窗口 `activate_workbuddy(session_id)`：枚举顶层窗找 `WorkBuddy-app.exe` 的 `Chrome_WidgetWin_1`（标题优先 `WorkBuddy`），最小化/隐藏则恢复，再 `AttachThreadInput`+`SetForegroundWindow` 置前；`session_id` 非空时再切到对应任务标签：最小 WebSocket 客户端连 `127.0.0.1:9222`（WorkBuddy 主进程的 `--remote-debugging-port`），`Runtime.evaluate` 派发 `workbuddy:internal-deeplink` 自定义事件（`workbuddy://chat/<会话ID>`）；另提供 `workbuddy_start_ms()`（同一枚举拿主窗口 pid → `GetProcessTimes` 取本次主进程启动时刻，判活用） | 点击托盘通知时调用；被前台锁挡住时 Alt 轻敲 + `SwitchToThisWindow` 兜底；找不到窗口只记日志 `notify-click: 未找到 WorkBuddy 主窗口`；CDP 失败只记 `notify-click: 切换任务标签失败（…），仅置前窗口`，不影响窗口置前；`WORKBUDDY_PET_WB_START_MS` 可覆盖启动时刻（隔离自测用） |
 
 ### 2.3 应用层 `src/app/`（App 定义在 `mod.rs`，子模块 `use super::*`）
 
@@ -87,7 +87,7 @@
 |---|---:|---|---|
 | `app/mod.rs` | 237 | `App` 结构体（约 80 个字段，保持扁平）、消息常量、`APP: OnceLock<Mutex<App>>`、`UPDATE_OUT` 更新检查结果槽、重入守卫 `WND_PROC_IN` | 子模块是 `App` 定义处的后代模块，天然能访问私有字段，**不要给字段逐个加 `pub`** |
 | `app/boot.rs` | 248 | `run()`：panic 钩子 → 单实例互斥体 → DPI 感知 → 资源/窗口/托盘 → 采样线程 + 33ms 定时器 → 消息循环；`on_startup` 开场问候与节日换装 | 互斥体句柄刻意不关闭（进程活着 = 持锁）；`WS_EX_LAYERED \| WS_EX_TOPMOST \| WS_EX_TOOLWINDOW`，**不加 `WS_EX_NOACTIVATE`** |
-| `app/sample.rs` | 136 | 只读采样 `%USERPROFILE%\.workbuddy\workbuddy.db` 的 `sessions` 表 → `Status`（`working_sessions` 明细 / `working_active`）；`refresh_active(app, now)` 判活；`open_db_ro()` 供 notify 复用 | `SQLITE_OPEN_READ_ONLY`，连不上降级 `immutable=1`；**绝不写库**；`WORKBUDDY_DB` 可覆盖；判活 = 单条 working 会话「DB `updated_at` 在 10 分钟内」**或**「该会话 2 分钟内（`HOOK_ALIVE_MS`）有 Hook 心跳」——长任务中 WorkBuddy 常不刷新 `updated_at`，只看 DB 会把真在跑的任务误判悬挂；幽灵行两路都没有仍被排除；**每日任务（`is_background_automation!=0` 或 cwd 末级「每日任务」）在采样时直接跳过**：不计数、不进 `working_sessions`、不当标题，对状态机完全不可见 |
+| `app/sample.rs` | 158 | 只读采样 `%USERPROFILE%\.workbuddy\workbuddy.db` 的 `sessions` 表 → `Status`（`working_sessions` 明细 / `working_active` / `wb_start_ms`）；`refresh_active(app, now)` 判活；`open_db_ro()` 供 notify 复用 | `SQLITE_OPEN_READ_ONLY`，连不上降级 `immutable=1`；**绝不写库**；`WORKBUDDY_DB` 可覆盖；判活 = 单条 working 会话满足任一：「DB `updated_at` 在 10 分钟内」/「该会话 2 分钟内（`HOOK_ALIVE_MS`）有 Hook 心跳」/「`updated_at` 不早于本次 WorkBuddy 主进程启动时刻（`wb_start_ms`，来自 `platform::workbuddy_start_ms`）」——长命令跑超过 10 分钟时 `updated_at`（本轮开跑时刻）不再刷新、执行期间也无工具调用心跳，第三路保证仍算工作态；崩溃残留的幽灵行来自上一次进程，`updated_at` 必早于本次启动仍被排除；**每日任务（`is_background_automation!=0` 或 cwd 末级「每日任务」）在采样时直接跳过**：不计数、不进 `working_sessions`、不当标题，对状态机完全不可见 |
 | `app/notify.rs` | 779 | Hook 事件消费：每 250ms 扫事件目录 → 节流 → 气泡/立绘/托盘；静默挂起看门狗；待审批兜底（尾随 WorkBuddy 会话日志读 `WAITING_FOR_PERMISSION` / `from=waiting_for_permission`）；菜单「集成状态/测试通知/安装 Hook/卸载 Hook」的后端 | 只读事件文件的枚举与 ID；`processed/` 保留 50 条；看门狗每轮最多一次；托盘通知标题「鲸鱼娘 · <文案>」+ 正文会话标题（`lookup_session`）；每日任务会话跳过；日志轮转（`.old.log`）按新文件从末尾接入、不重放历史；`perm-wait` 关键行不受 TRACE 开关影响；待审批通知常驻（`keep_perm_wait`：气泡续期、`waiting` 立绘保持、托盘通知每 7 秒静音补弹），离开条件=日志离开行 / 同会话恢复活动 / 会话终态 / 15 分钟兜底；待审批托盘通知改为与任务完成同构——标题「鲸鱼娘 · 需要你确认一下 ⚠️」+ 正文当前任务名（`perm_task_name`：待确认会话标题 → 活跃 working 会话标题 → cwd → 短 ID）；`WORKBUDDY_PET_NOTIFY/TOAST/STALL_MS/LOGROOT` 可调；`activity` 事件按 `session_id` 记 `evt_sess_active` 供判活，终态事件（`completed`/`failed`/`interrupted`）把该会话移出 |
 | `app/speech.rs` | 78 | 台词挑选、打字机气泡（`type_delay` / `start_typing`）、姿势与情绪切换（`set_pose` / `set_mood`）、换装动画状态 `Swap` | `set_bubble` 立即整句显示，`start_typing` 才逐字；换装两段 140ms + 480ms |
 | `app/events.rs` | 60 | 养成事件入口（`apply_event` / `push_quest` / `check_usage_achievements` 已停用为空实现）+ **主动关怀** `maybe_proactive` | 养成三函数保留空实现，调用点无需改动；主动关怀仍生效 |
@@ -119,7 +119,7 @@
 | 文件 | 行数 | 唯一职责 | 关键约束 |
 |---|---:|---|---|
 | `tools/selftest_bridge.py` | 412 | bridge 离线自测：喂 JSON / 畸形输入 / 隔离副本装卸 hook（**258 项断言**） | 隔离目录 `%LOCALAPPDATA%\wb-pet\selftest\`，经 `WORKBUDDY_PET_EVENTS` / `WORKBUDDY_SETTINGS` 注入，不碰真实配置，跑完清理 |
-| `tools/selftest_pet.py` | 344 | 隔离自测：假库驱动 idle / working / stale / error 四态 + 每日任务完全不影响（⑦⑧ 只有每日任务时保持空闲无日志；⑲⑳ 其他会话工作时每日任务开始/完成不触发任何动作）+ 待审批日志（含气泡常驻 / 托盘重弹 ⑪b⑪c）+ 多任务心跳判活 / 幽灵行（⑬~⑯）+ 日志轮转不重放（⑰⑱） | 需停掉真实实例（单实例互斥体）；事件目录也隔离到 `_selftest/events`；夹具每次从根 `assets/` 复制到 `_selftest/assets/`；`make_db` 原地事务更新（不删库文件，避免采样线程读到空库误判完成） |
+| `tools/selftest_pet.py` | 366 | 隔离自测：假库驱动 idle / working / stale / error 四态 + 每日任务完全不影响（⑦⑧ 只有每日任务时保持空闲无日志；⑲⑳ 其他会话工作时每日任务开始/完成不触发任何动作）+ 待审批日志（含气泡常驻 / 托盘重弹 ⑪b⑪c）+ 多任务心跳判活 / 幽灵行（⑬~⑯）+ 长命令无心跳保持工作态（㉑㉒，用 `WORKBUDDY_PET_WB_START_MS` 固定启动时刻）+ 日志轮转不重放（⑰⑱） | 需停掉真实实例（单实例互斥体）；事件目录也隔离到 `_selftest/events`；夹具每次从根 `assets/` 复制到 `_selftest/assets/`；`make_db` 原地事务更新（不删库文件，避免采样线程读到空库误判完成）；③ 用 2 小时前的行当「上次运行残留」 |
 | `tools/interact_test.py` | 189 | 真机交互测试：合成鼠标/键盘事件走系统输入队列（右键弹菜单、左键刷新、ESC 退出） | **不用** `SendMessage` 走后门，必须 `mouse_event` / `keybd_event` |
 | `tools/menu_stability_test.py` | 171 | 右键菜单稳定性：连点 5 次都要弹出 `#32768` | 用 `WindowFromPoint` 选点 + 点击前二次确认（旧 `WM_NCHITTEST` 判据已过时） |
 | `tools/make_icon.py` | 159 | 纯标准库绘制 512px 超采样 icon → 多档 ICO | 无 Pillow 依赖 |
@@ -200,7 +200,7 @@ redraw() → Canvas::clear → 按 Page 分派绘制（draw_pet / draw_settings 
 |---|---|---|
 | **状态机 / 状态切换条件** | `core.rs` `compute_state` + `Signals`；调用在 `tick.rs` | `tick.rs` 里组装 `Signals`（`tool = working_active > 0`、`error = !db_ok`…） |
 | **台词库 / 台词挑选** | `data.rs`（静态表）+ `core.rs` `pick_dialogue` | 改台词直接编辑 `data.rs`，不跑 Node |
-| **工作/待机/睡觉/失败四态判定** | `app/sample.rs` `sample()` / `refresh_active()` + `app/mod.rs` `POLL_MS` / `STALE_MS` / `HOOK_ALIVE_MS` | 单条 working 会话：DB `updated_at` 超 10 分钟 **且** 该会话 2 分钟内无 Hook 心跳 ⇒ 判悬挂；`working_active` 决定工作态 |
+| **工作/待机/睡觉/失败四态判定** | `app/sample.rs` `sample()` / `refresh_active()` + `platform/focus.rs` `workbuddy_start_ms()` + `app/mod.rs` `POLL_MS` / `STALE_MS` / `HOOK_ALIVE_MS` | 单条 working 会话：DB `updated_at` 在 10 分钟内，**或**该会话 2 分钟内无 Hook 心跳的空档里仍「属于本次 WorkBuddy 运行」（`updated_at >= 主进程启动时刻`），**或**有 Hook 心跳 ⇒ 活跃；三路都不满足才判悬挂；`working_active` 决定工作态 |
 | **立绘姿势映射** | `core.rs` `pose_for_state` / `tool_pose`；`speech.rs` `set_pose` / `set_mood` | 换装动画在 `Swap`（140ms + 480ms） |
 | **立绘资源加载/缓存/预取** | `assets.rs` | 目标尺寸 360px；未解好给透明占位；`assets/` 必须在 exe 同目录 |
 | **气泡样式 / 打字机节奏 / 淡出** | `render.rs` `draw_bubble_overlay` + `speech.rs` `type_delay` + `tick.rs` 气泡到期逻辑 | pop 220ms、out 200ms；每第 5 字 130ms、标点 260ms |

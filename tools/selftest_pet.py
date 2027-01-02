@@ -131,6 +131,9 @@ def main():
     env["WORKBUDDY_PET_TRACE"] = "1"
     # 自测的假会话不能往用户桌面弹真实 Windows 托盘通知（否则会看到 body=u 之类的假提醒）
     env["WORKBUDDY_PET_TOAST"] = "0"
+    # 假装 WorkBuddy 主进程 30 分钟前启动：updated_at 晚于它 = 本次运行的任务；
+    # 早于它 = 上次崩溃残留的幽灵行（判定不依赖机器上真实 WorkBuddy 是否在跑）
+    env["WORKBUDDY_PET_WB_START_MS"] = str(now_ms() - 30 * 60 * 1000)
     proc = subprocess.Popen([EXE], cwd=TDIR, env=env)
     print(f"已启动 pid={proc.pid} WORKBUDDY_DB={DB}")
 
@@ -144,8 +147,8 @@ def main():
           ("d", "working", None, -300, "", r"D:\proj\deploy"),
           ("e", "working", -5_000, -1_000, "已删", r"D:\proj\dead")], 5)
 
-    step("③ working 但心跳在 20 分钟前 → 期望 stale（悬挂保护）",
-         [("c", "working", None, -20 * 60 * 1000, "卡住了", r"D:\proj\stuck")], 5)
+    step("③ working 且属于上次运行残留（2 小时前，早于本次 WorkBuddy 启动时刻）→ 期望 stale（悬挂保护）",
+         [("c", "working", None, -2 * 3600 * 1000, "卡住了", r"D:\proj\stuck")], 5)
 
     step("④ 库里没有任何会话 → 期望 idle", [], 5)
 
@@ -315,6 +318,25 @@ def main():
     print("⑳b 期望「工作完成（1 个会话），已提示」 ->",
           "OK" if "工作完成（1 个会话），已提示" in tail else "MISSING")
     print("⑳c 不应出现每日任务日志 ->", "OK" if "每日任务" not in tail else "BAD")
+
+    # ㉑㉒ 长命令判活：updated_at 是本轮开跑时刻，长命令跑十几分钟也不刷新；
+    # 只要晚于本次 WorkBuddy 启动时刻（且没有 hook 心跳），仍应保持 working
+    print("\n--- ㉑ 长任务：updated_at 在 20 分钟前（> STALE_MS）但晚于本次 WorkBuddy 启动时刻、无 Hook 心跳 → 期望保持 running ---")
+    make_db([("l1-long_cmd_sess", "working", None, -20 * 60 * 1000, "长命令", ROOT, 0)])
+    time.sleep(5)
+    ticks = [l for l in log_text().splitlines() if "tick alive" in l]
+    last = ticks[-1] if ticks else ""
+    # 标题「长命令」含工具关键词「命令」→ 工具细分姿势 work-slack-phone 也算工作态
+    ok_work = "base=running" in last or "base=work-" in last
+    print("㉑ 期望工作态（base=running 或工具细分姿势）->", "OK" if ok_work else "BAD: " + last)
+    p8 = len(log_text())
+    print("\n--- ㉒ 长任务结束（DB completed + Stop）→ 应走「工作完成（1 个会话），已提示」 ---")
+    make_db([("l1-long_cmd_sess", "completed", None, -100, "长命令", ROOT, 0)])
+    emit("completed", "l1-long_cmd_s")
+    time.sleep(5)
+    tail = log_text()[p8:]
+    print("㉒ 期望「工作完成（1 个会话），已提示」 ->",
+          "OK" if "工作完成（1 个会话），已提示" in tail else "MISSING")
 
     # ⑰⑱ 日志轮转（旧文件改名 .old.log + 新建同名 .log）：新出现的 .old.log 不能
     # 把历史里的等待行重放成假警报；轮转后的新文件仍要能侦测
